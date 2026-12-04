@@ -73,6 +73,18 @@ bool SILInliner::canInlineApplySite(FullApplySite apply) {
   if (!apply.canOptimize())
     return false;
 
+  // Inlining a guaranteed tail call itself would replace the tail call with
+  // the callee's body (for example a reabstraction thunk or @_transparent
+  // wrapper), silently turning 'become' into non-tail code.
+  if (apply.isMustTailCall())
+    return false;
+
+  // Inlining a function that makes a guaranteed tail call would put the tail
+  // call in a caller that does not return its result directly.
+  if (auto *callee = apply.getReferencedFunctionOrNull())
+    if (callee->hasMustTailCall())
+      return false;
+
   if (auto BA = dyn_cast<BeginApplyInst>(apply))
     return canInlineBeginApply(BA);
 
@@ -515,6 +527,9 @@ SILInliner::inlineFullApply(FullApplySite apply,
   assert(apply.canOptimize());
   assert(!apply.getFunction()->hasOwnership() ||
          apply.getReferencedFunctionOrNull()->hasOwnership());
+
+  if (!canInlineApplySite(apply))
+    return nullptr;
 
   SmallVector<SILValue, 8> appliedArgs;
   for (const auto arg : apply.getArguments())

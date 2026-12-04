@@ -139,6 +139,8 @@ static bool consumesNoncopyableArgument(PartialApplyInst *pai) {
 SILInstruction *
 SILCombiner::optimizeApplyOfConvertFunctionInst(FullApplySite AI,
                                                 ConvertFunctionInst *CFI) {
+  if (AI.isMustTailCall())
+    return nullptr;
   // We only handle simplification of static function references. If we don't
   // have one, bail.
   //
@@ -1406,6 +1408,8 @@ SILInstruction *SILCombiner::createApplyWithConcreteType(
     FullApplySite Apply,
     llvm::SmallDenseMap<unsigned, ConcreteOpenedExistentialInfo> &COAIs,
     SILBuilderContext &BuilderCtx) {
+  if (Apply.isMustTailCall())
+    return nullptr;
 
   // Create the new set of arguments to apply including their substitutions.
   SubstitutionMap NewCallSubs = Apply.getSubstitutionMap();

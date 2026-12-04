@@ -3618,6 +3618,9 @@ ValueDecl *swift::getBuiltinValueDecl(ASTContext &Context, Identifier Id) {
   case BuiltinValueKind::CondUnreachable:
   case BuiltinValueKind::Unreachable:
     return getUnreachableOperation(Context, Id);
+
+  case BuiltinValueKind::MustTailInvariant:
+    return getBuiltinFunction(Id, {}, Context.TheEmptyTupleType);
       
   case BuiltinValueKind::ZeroInitializer:
   case BuiltinValueKind::PrepareInitialization:

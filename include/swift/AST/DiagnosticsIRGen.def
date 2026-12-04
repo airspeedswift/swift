@@ -34,6 +34,18 @@ ERROR(irgen_unimplemented,none,
       "unimplemented IR generation feature %0", (StringRef))
 ERROR(irgen_failure,none, "IR generation failure: %0", (StringRef))
 
+GROUPED_ERROR(become_passes_caller_stack_memory,GuaranteedTailCall,none,
+      "'become' cannot guarantee a tail call because the call passes a value "
+      "in the caller's stack frame", ())
+NOTE(become_passes_caller_stack_memory_hint,none,
+      "a large value is passed indirectly; a tail call can only forward one of "
+      "the caller's own parameters of that type", ())
+GROUPED_ERROR(become_lowered_signature_mismatch,GuaranteedTailCall,none,
+      "'become' cannot guarantee a tail call on this target because the "
+      "callee's lowered signature differs from the caller's (%0)", (StringRef))
+GROUPED_ERROR(become_irgen_not_lowered_as_tail_call,GuaranteedTailCall,none,
+      "'become' cannot guarantee a tail call here", ())
+
 ERROR(type_to_verify_not_found,none, "unable to find type '%0' to verify",
       (StringRef))
 ERROR(type_to_verify_ambiguous,none, "type to verify '%0' is ambiguous",

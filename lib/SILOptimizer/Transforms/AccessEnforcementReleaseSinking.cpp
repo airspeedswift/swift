@@ -191,6 +191,7 @@ static bool isBarrier(SILInstruction *inst) {
     case BuiltinValueKind::Unreachable:
     case BuiltinValueKind::CmpXChg:
     case BuiltinValueKind::CondUnreachable:
+    case BuiltinValueKind::MustTailInvariant:
     case BuiltinValueKind::DestroyArray:
     case BuiltinValueKind::CopyArray:
     case BuiltinValueKind::TakeArrayNoAlias:

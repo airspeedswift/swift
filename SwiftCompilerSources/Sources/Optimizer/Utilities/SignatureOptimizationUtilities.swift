@@ -227,6 +227,7 @@ func createForwardingApply(
                                        arguments: arguments,
                                        isNonThrowing: applyInst.isNonThrowing,
                                        isNonAsync: applyInst.isNonAsync,
+                                       isMustTailCall: applyInst.isMustTailCall,
                                        specializationInfo: copySpecializationInfo ? applyInst.specializationInfo
                                                                                   : ApplyInst.SpecializationInfo())
     if BeginBorrowValue(newApply) != nil {
@@ -244,6 +245,7 @@ func createForwardingApply(
                                              arguments: arguments,
                                              normalBlock: normalBlock, errorBlock: errorBlock,
                                              isNonAsync: tryApply.isNonAsync,
+                                             isMustTailCall: tryApply.isMustTailCall,
                                              specializationInfo: copySpecializationInfo ? tryApply.specializationInfo
                                                                                         : ApplyInst.SpecializationInfo())
 

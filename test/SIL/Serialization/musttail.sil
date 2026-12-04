@@ -1,0 +1,37 @@
+// RUN: %empty-directory(%t)
+// RUN: %target-sil-opt %s | %target-sil-opt | %FileCheck %s
+// RUN: %target-sil-opt %s -emit-sib -o %t/tmp.sib -module-name musttail
+// RUN: %target-sil-opt %t/tmp.sib -o %t/tmp.2.sib -module-name musttail
+// RUN: %target-sil-opt %t/tmp.2.sib -module-name musttail -emit-sorted-sil | %FileCheck %s
+
+// The [musttail] flag of apply and try_apply survives printing, parsing and
+// serialization.
+
+sil_stage canonical
+
+import Builtin
+import Swift
+
+sil @callee : $@convention(thin) (Int) -> Int
+sil @throwingCallee : $@convention(thin) (Int) -> (Int, @error any Error)
+
+// CHECK-LABEL: sil @applyCaller :
+// CHECK: apply [musttail] {{%.*}}(%0)
+sil @applyCaller : $@convention(thin) (Int) -> Int {
+bb0(%0 : $Int):
+  %1 = function_ref @callee : $@convention(thin) (Int) -> Int
+  %2 = apply [musttail] %1(%0) : $@convention(thin) (Int) -> Int
+  return %2 : $Int
+}
+
+// CHECK-LABEL: sil @tryApplyCaller :
+// CHECK: try_apply [musttail] {{%.*}}(%0)
+sil @tryApplyCaller : $@convention(thin) (Int) -> (Int, @error any Error) {
+bb0(%0 : $Int):
+  %1 = function_ref @throwingCallee : $@convention(thin) (Int) -> (Int, @error any Error)
+  try_apply [musttail] %1(%0) : $@convention(thin) (Int) -> (Int, @error any Error), normal bb1, error bb2
+bb1(%3 : $Int):
+  return %3 : $Int
+bb2(%5 : $any Error):
+  throw %5 : $any Error
+}

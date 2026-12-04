@@ -1,0 +1,89 @@
+// RUN: %target-sil-opt -onone-simplification %s | %FileCheck --check-prefix=SIMPLIFY %s
+// RUN: %target-sil-opt -generic-specializer %s | %FileCheck --check-prefix=SPECIALIZE %s
+// RUN: %target-sil-opt -function-signature-opts %s | %FileCheck --check-prefix=FSO %s
+
+// Optimizations keep a guaranteed tail call a tail call: a rewritten apply
+// keeps its [musttail] flag, and a function that makes a guaranteed tail call,
+// or an apply that is one, is not specialized or given a different signature.
+
+sil_stage canonical
+
+import Builtin
+import Swift
+
+sil @callee : $@convention(thin) (Int) -> Int
+
+// The simplification of a thick callee to a thin one keeps the flag.
+// SIMPLIFY-LABEL: sil [ossa] @thickToThin :
+// SIMPLIFY:         apply [musttail] {{%.*}}(%0) : $@convention(thin) (Int) -> Int
+// SIMPLIFY-LABEL: } // end sil function 'thickToThin'
+sil [ossa] @thickToThin : $@convention(thin) (Int) -> Int {
+bb0(%0 : $Int):
+  %1 = function_ref @callee : $@convention(thin) (Int) -> Int
+  %2 = thin_to_thick_function %1 to $@callee_guaranteed (Int) -> Int
+  %3 = apply [musttail] %2(%0) : $@callee_guaranteed (Int) -> Int
+  return %3
+}
+
+sil [ossa] [noinline] @genericLeaf : $@convention(thin) <T> (@in_guaranteed T, Int) -> Int {
+bb0(%0 : $*T, %1 : $Int):
+  return %1
+}
+
+// A generic function that makes a guaranteed tail call is not specialized:
+// its specialization would take its parameters in a different way from the
+// callee of its tail call.
+sil [ossa] [noinline] @genericTail : $@convention(thin) <T> (@in_guaranteed T, Int) -> Int {
+bb0(%0 : $*T, %1 : $Int):
+  %2 = function_ref @genericLeaf : $@convention(thin) <τ_0_0> (@in_guaranteed τ_0_0, Int) -> Int
+  %3 = apply [musttail] %2<T>(%0, %1) : $@convention(thin) <τ_0_0> (@in_guaranteed τ_0_0, Int) -> Int
+  return %3
+}
+
+// SPECIALIZE-LABEL: sil [ossa] @callsGenericTail :
+// SPECIALIZE:         function_ref @genericTail :
+// SPECIALIZE-LABEL: } // end sil function 'callsGenericTail'
+sil [ossa] @callsGenericTail : $@convention(thin) (Int) -> Int {
+bb0(%0 : $Int):
+  %1 = alloc_stack $Int
+  store %0 to [trivial] %1
+  %3 = function_ref @genericTail : $@convention(thin) <τ_0_0> (@in_guaranteed τ_0_0, Int) -> Int
+  %4 = apply %3<Int>(%1, %0) : $@convention(thin) <τ_0_0> (@in_guaranteed τ_0_0, Int) -> Int
+  dealloc_stack %1
+  return %4
+}
+
+// Nor is the callee of a guaranteed tail call specialized.
+// SPECIALIZE-LABEL: sil [ossa] @tailCallsGeneric :
+// SPECIALIZE:         function_ref @genericLeaf :
+// SPECIALIZE:         apply [musttail]
+// SPECIALIZE-LABEL: } // end sil function 'tailCallsGeneric'
+sil [ossa] @tailCallsGeneric : $@convention(thin) <T> (@in_guaranteed T, Int) -> Int {
+bb0(%0 : $*T, %1 : $Int):
+  %2 = function_ref @genericLeaf : $@convention(thin) <τ_0_0> (@in_guaranteed τ_0_0, Int) -> Int
+  %3 = apply [musttail] %2<T>(%0, %1) : $@convention(thin) <τ_0_0> (@in_guaranteed τ_0_0, Int) -> Int
+  return %3
+}
+
+// SPECIALIZE-NOT: sil shared {{.*}}@$s11genericTail
+
+// A function that makes a guaranteed tail call keeps its signature, even with
+// a dead parameter.
+// FSO-LABEL: sil [noinline] [ossa] @deadParameter :
+// FSO-NOT:   function_ref @$s13deadParameterTf
+// FSO-LABEL: } // end sil function 'deadParameter'
+// FSO-NOT:   sil {{.*}}@$s13deadParameterTf
+sil [ossa] [noinline] @deadParameter : $@convention(thin) (Int, Int) -> Int {
+bb0(%0 : $Int, %1 : $Int):
+  %2 = function_ref @twoArgs : $@convention(thin) (Int, Int) -> Int
+  %3 = apply [musttail] %2(%0, %0) : $@convention(thin) (Int, Int) -> Int
+  return %3
+}
+sil @twoArgs : $@convention(thin) (Int, Int) -> Int
+
+sil [ossa] @callsDeadParameter : $@convention(thin) (Int) -> Int {
+bb0(%0 : $Int):
+  %1 = function_ref @deadParameter : $@convention(thin) (Int, Int) -> Int
+  %2 = apply %1(%0, %0) : $@convention(thin) (Int, Int) -> Int
+  return %2
+}

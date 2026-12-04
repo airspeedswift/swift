@@ -808,6 +808,13 @@ public:
   /// Returns true if this function has qualified ownership instructions in it.
   bool hasOwnership() const { return HasOwnership; }
 
+  /// Returns true if this function's body makes a guaranteed tail call (an
+  /// `apply [musttail]` or `try_apply [musttail]`). Such a function's
+  /// signature must keep matching the tail call's callee, and the call must
+  /// stay in tail position, so it must not be inlined, specialized or have
+  /// its signature changed.
+  bool hasMustTailCall() const;
+
   /// Sets the HasOwnership flag to false. This signals to SIL that no
   /// ownership instructions should be in this function any more.
   void setOwnershipEliminated() { setHasOwnership(false); }

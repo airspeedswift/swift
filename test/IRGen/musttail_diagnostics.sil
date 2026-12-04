@@ -1,0 +1,47 @@
+// RUN: not %target-swift-frontend -emit-ir %s -o /dev/null 2>&1 | %FileCheck %s
+
+// REQUIRES: CODEGENERATOR=AArch64 || CODEGENERATOR=X86
+
+// A guaranteed tail call that cannot be lowered to an LLVM musttail call is
+// diagnosed by IRGen instead of producing IR that the LLVM verifier rejects:
+// a callee whose lowered signature differs from the caller's, or an argument
+// in the caller's stack frame, which the tail call reuses.
+
+sil_stage canonical
+
+import Builtin
+import Swift
+
+sil @twoArgs : $@convention(thin) (Int, Int) -> Int
+
+// CHECK: error: 'become' cannot guarantee a tail call on this target because the callee's lowered signature differs from the caller's (the callee takes 2 lowered parameters, the caller 1)
+sil @oneArg : $@convention(thin) (Int) -> Int {
+bb0(%0 : $Int):
+  %1 = function_ref @twoArgs : $@convention(thin) (Int, Int) -> Int
+  %2 = apply [musttail] %1(%0, %0) : $@convention(thin) (Int, Int) -> Int
+  return %2 : $Int
+}
+
+sil @takesAddress : $@convention(thin) (@in_guaranteed Int) -> Int
+
+// CHECK: error: 'become' cannot guarantee a tail call because the call passes a value in the caller's stack frame
+// CHECK: note: a large value is passed indirectly; a tail call can only forward one of the caller's own parameters of that type
+sil @passesStack : $@convention(thin) (@in_guaranteed Int) -> Int {
+bb0(%0 : $*Int):
+  %1 = load %0 : $*Int
+  %2 = alloc_stack $Int
+  store %1 to %2 : $*Int
+  %4 = function_ref @takesAddress : $@convention(thin) (@in_guaranteed Int) -> Int
+  %5 = apply [musttail] %4(%2) : $@convention(thin) (@in_guaranteed Int) -> Int
+  dealloc_stack %2 : $*Int
+  return %5 : $Int
+}
+
+// Forwarding the caller's own indirect parameter is a tail call.
+// CHECK-NOT: error
+sil @forwardsParameter : $@convention(thin) (@in_guaranteed Int) -> Int {
+bb0(%0 : $*Int):
+  %1 = function_ref @takesAddress : $@convention(thin) (@in_guaranteed Int) -> Int
+  %2 = apply [musttail] %1(%0) : $@convention(thin) (@in_guaranteed Int) -> Int
+  return %2 : $Int
+}

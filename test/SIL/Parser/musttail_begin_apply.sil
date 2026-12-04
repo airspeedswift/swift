@@ -1,0 +1,20 @@
+// RUN: not %target-sil-opt %s -o /dev/null 2>&1 | %FileCheck %s
+
+// A coroutine cannot be a guaranteed tail call.
+
+sil_stage canonical
+
+import Builtin
+import Swift
+
+sil @coroutine : $@yield_once @convention(thin) () -> @yields Int
+
+sil @caller : $@convention(thin) () -> () {
+bb0:
+  %0 = function_ref @coroutine : $@yield_once @convention(thin) () -> @yields Int
+  // CHECK: error: The attribute 'musttail' is invalid for the instruction 'begin_apply'.
+  (%1, %2) = begin_apply [musttail] %0() : $@yield_once @convention(thin) () -> @yields Int
+  end_apply %2 as $()
+  %4 = tuple ()
+  return %4 : $()
+}

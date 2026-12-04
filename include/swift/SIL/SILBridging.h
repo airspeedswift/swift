@@ -601,6 +601,7 @@ struct BridgedFunction {
   BRIDGED_INLINE bool isImplicit() const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedStringRef getAccessorName() const;
   BRIDGED_INLINE bool hasOwnership() const;
+  BRIDGED_INLINE bool hasMustTailCall() const;
   BRIDGED_INLINE bool hasLoweredAddresses() const;
   // The function's SIL stage: 0=Raw, 1=Canonical, 2=Lowered. This returns
   // SwiftInt because BridgedContext::SILStage is declared later.
@@ -820,6 +821,7 @@ struct BridgedInstruction {
   BRIDGED_INLINE bool mayHaveSideEffects() const;
   BRIDGED_INLINE bool maySuspend() const;
   BRIDGED_INLINE bool isAllocatingStack() const;
+  BRIDGED_INLINE bool emitsNoMachineCode() const;
   BRIDGED_INLINE bool shouldBeForwarding() const;
   BRIDGED_INLINE bool isIdenticalTo(BridgedInstruction inst) const;
   BRIDGED_INLINE SwiftInt getRawIndexInBlock() const;
@@ -1084,6 +1086,8 @@ struct BridgedInstruction {
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedLocation
   ApplySite_getArgumentLocation(BridgedOperand operand) const;
   BRIDGED_INLINE SwiftInt FullApplySite_numIndirectResultArguments() const;
+  BRIDGED_INLINE bool FullApplySite_isMustTailCall() const;
+  BRIDGED_INLINE void FullApplySite_setMustTailCall(bool flag) const;
   BRIDGED_INLINE SwiftInt ConvertFunctionInst_getConversionKind() const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedCanType TypeValueInst_getParamType() const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedCanType
@@ -1510,17 +1514,17 @@ struct BridgedBuilder{
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createDebugValue(BridgedValue src,
                                                                          BridgedSILDebugVariable var) const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createDebugStep() const;
-  SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction
-  createApply(BridgedValue function, BridgedSubstitutionMap subMap,
-              BridgedValueArray arguments, bool isNonThrowing, bool isNonAsync,
-              BridgedGenericSpecializationInformation specInfo,
-              OptionalBridgedInstruction argLocsFrom) const;
-  SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction
-  createTryApply(BridgedValue function, BridgedSubstitutionMap subMap,
-                 BridgedValueArray arguments, BridgedBasicBlock normalBB,
-                 BridgedBasicBlock errorBB, bool isNonAsync,
-                 BridgedGenericSpecializationInformation specInfo,
-                 OptionalBridgedInstruction argLocsFrom) const;
+  SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createApply(
+      BridgedValue function, BridgedSubstitutionMap subMap,
+      BridgedValueArray arguments, bool isNonThrowing, bool isNonAsync,
+      bool isMustTailCall, BridgedGenericSpecializationInformation specInfo,
+      OptionalBridgedInstruction argLocsFrom) const;
+  SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createTryApply(
+      BridgedValue function, BridgedSubstitutionMap subMap,
+      BridgedValueArray arguments, BridgedBasicBlock normalBB,
+      BridgedBasicBlock errorBB, bool isNonAsync, bool isMustTailCall,
+      BridgedGenericSpecializationInformation specInfo,
+      OptionalBridgedInstruction argLocsFrom) const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createBeginApply(
       BridgedValue function, BridgedSubstitutionMap subMap,
       BridgedValueArray arguments, bool isNonThrowing, bool isNonAsync,

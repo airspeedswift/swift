@@ -343,6 +343,21 @@ bool swift::isEndOfScopeMarker(SILInstruction *user) {
   }
 }
 
+bool swift::emitsNoMachineCode(SILInstruction *inst) {
+  if (auto *bi = dyn_cast<BuiltinInst>(inst)) {
+    if (bi->getBuiltinInfo().ID == BuiltinValueKind::MustTailInvariant)
+      return true;
+  }
+  if (auto *endAccess = dyn_cast<EndAccessInst>(inst))
+    return endAccess->getBeginAccess()->getEnforcement() !=
+           SILAccessEnforcement::Dynamic;
+  if (isa<EndBorrowInst>(inst) || isa<EndFormalScopeInst>(inst) ||
+      isa<EndLifetimeInst>(inst) || isa<ExtendLifetimeInst>(inst) ||
+      isa<IgnoredUseInst>(inst) || inst->isDebugInstruction())
+    return true;
+  return !inst->mayHaveSideEffects() && !inst->mayReadOrWriteMemory();
+}
+
 bool swift::isIncidentalUse(SILInstruction *user) {
   return isEndOfScopeMarker(user) || user->isDebugInstruction() ||
          isa<FixLifetimeInst>(user) || isa<EndLifetimeInst>(user) ||

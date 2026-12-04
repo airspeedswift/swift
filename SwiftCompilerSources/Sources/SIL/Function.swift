@@ -126,6 +126,12 @@ final public class Function : CustomStringConvertible, HasShortDescription, Hash
 
   public var hasOwnership: Bool { bridged.hasOwnership() }
 
+  /// True if the body makes a guaranteed tail call (`apply [musttail]` or
+  /// `try_apply [musttail]`). Its signature must keep matching that call's
+  /// callee, so it must not be inlined, specialized or have its signature
+  /// changed.
+  public var hasMustTailCall: Bool { bridged.hasMustTailCall() }
+
   public var hasLoweredAddresses: Bool { bridged.hasLoweredAddresses() }
 
   public var loweredFunctionType: CanonicalType {

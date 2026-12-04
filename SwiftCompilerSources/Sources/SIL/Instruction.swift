@@ -141,6 +141,13 @@ public class Instruction : CustomStringConvertible, Hashable {
     return bridged.maySuspend()
   }
 
+  /// True if the instruction is known to lower to no machine code: a debug,
+  /// scope or lifetime marker, the end of a statically enforced access, or an
+  /// instruction that neither has side effects nor accesses memory.
+  public final var emitsNoMachineCode: Bool {
+    return bridged.emitsNoMachineCode()
+  }
+
   public final var mayRelease: Bool {
     return bridged.mayRelease()
   }
@@ -2602,6 +2609,7 @@ final public class TryApplyInst : TermInst, FullApplySite {
   public var singleDirectErrorResult: Value? { errorBlock.arguments[0] }
 
   public var isNonAsync: Bool { bridged.TryApplyInst_getNonAsync() }
+
   public var specializationInfo: ApplyInst.SpecializationInfo { bridged.TryApplyInst_getSpecializationInfo() }
 
   public override var mayCallFunction: Bool { true }

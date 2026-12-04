@@ -537,12 +537,13 @@ public struct Builder {
     arguments: [Value],
     isNonThrowing: Bool = false,
     isNonAsync: Bool = false,
+    isMustTailCall: Bool = false,
     specializationInfo: ApplyInst.SpecializationInfo = ApplyInst.SpecializationInfo(),
     argumentLocationsFrom: ApplySite? = nil
   ) -> ApplyInst {
     let apply = arguments.withBridgedValues { valuesRef in
       bridged.createApply(function.bridged, substitutionMap.bridged, valuesRef,
-                          isNonThrowing, isNonAsync, specializationInfo,
+                          isNonThrowing, isNonAsync, isMustTailCall, specializationInfo,
                           argumentLocationsFrom.bridged)
     }
     return notifyNew(apply.getAs(ApplyInst.self))
@@ -556,13 +557,14 @@ public struct Builder {
     normalBlock: BasicBlock,
     errorBlock: BasicBlock,
     isNonAsync: Bool = false,
+    isMustTailCall: Bool = false,
     specializationInfo: ApplyInst.SpecializationInfo = ApplyInst.SpecializationInfo(),
     argumentLocationsFrom: ApplySite? = nil
   ) -> TryApplyInst {
     let apply = arguments.withBridgedValues { valuesRef in
       bridged.createTryApply(function.bridged, substitutionMap.bridged, valuesRef,
                              normalBlock.bridged, errorBlock.bridged,
-                             isNonAsync, specializationInfo,
+                             isNonAsync, isMustTailCall, specializationInfo,
                              argumentLocationsFrom.bridged)
     }
     return notifyNew(apply.getAs(TryApplyInst.self))

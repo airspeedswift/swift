@@ -2655,6 +2655,7 @@ static void visitBuiltinAddress(BuiltinInst *builtin,
     case BuiltinValueKind::OnceWithContext:
     case BuiltinValueKind::Unreachable:
     case BuiltinValueKind::CondUnreachable:
+    case BuiltinValueKind::MustTailInvariant:
     case BuiltinValueKind::DestroyArray:
     case BuiltinValueKind::PoundAssert:
     case BuiltinValueKind::TSanInoutAccess:

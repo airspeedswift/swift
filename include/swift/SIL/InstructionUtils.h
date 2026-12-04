@@ -125,6 +125,12 @@ bool isBeginScopeMarker(SILInstruction *user);
 /// isBeginScopeMarker and cannot be 'undef'.
 bool isEndOfScopeMarker(SILInstruction *user);
 
+/// Return true if \p inst is known to lower to no machine code: a debug,
+/// scope or lifetime marker, the end of a statically enforced access, or an
+/// instruction that neither has side effects nor accesses memory. Such an
+/// instruction may sit between a guaranteed tail call and its return.
+bool emitsNoMachineCode(SILInstruction *inst);
+
 /// Return true if the given instruction has no effect on it's operand values
 /// and produces no result. These are typically end-of scope markers.
 ///

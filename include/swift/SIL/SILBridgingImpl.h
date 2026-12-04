@@ -942,6 +942,10 @@ bool BridgedFunction::isImplicit() const {
 
 bool BridgedFunction::hasOwnership() const { return getFunction()->hasOwnership(); }
 
+bool BridgedFunction::hasMustTailCall() const {
+  return getFunction()->hasMustTailCall();
+}
+
 bool BridgedFunction::hasLoweredAddresses() const { return getFunction()->hasLoweredAddresses(); }
 
 SwiftInt BridgedFunction::getFunctionStage() const {
@@ -1442,6 +1446,10 @@ bool BridgedInstruction::maySuspend() const {
 
 bool BridgedInstruction::isAllocatingStack() const {
   return unbridged()->isAllocatingStack();
+}
+
+bool BridgedInstruction::emitsNoMachineCode() const {
+  return swift::emitsNoMachineCode(unbridged());
 }
 
 bool BridgedInstruction::shouldBeForwarding() const {
@@ -2351,6 +2359,17 @@ BridgedInstruction::ApplySite_getArgumentLocation(BridgedOperand operand) const 
 SwiftInt BridgedInstruction::FullApplySite_numIndirectResultArguments() const {
   auto fas = swift::FullApplySite(unbridged());
   return fas.getNumIndirectSILResults();
+}
+
+bool BridgedInstruction::FullApplySite_isMustTailCall() const {
+  return swift::FullApplySite(unbridged()).isMustTailCall();
+}
+
+void BridgedInstruction::FullApplySite_setMustTailCall(bool flag) const {
+  if (auto *apply = llvm::dyn_cast<swift::ApplyInst>(unbridged()))
+    apply->setMustTailCall(flag);
+  else
+    llvm::cast<swift::TryApplyInst>(unbridged())->setMustTailCall(flag);
 }
 
 SwiftInt BridgedInstruction::ConvertFunctionInst_getConversionKind() const {
@@ -3272,12 +3291,13 @@ getBridgedArgLocsFrom(OptionalBridgedInstruction argLocsFrom,
 BridgedInstruction BridgedBuilder::createApply(
     BridgedValue function, BridgedSubstitutionMap subMap,
     BridgedValueArray arguments, bool isNonThrowing, bool isNonAsync,
-    BridgedGenericSpecializationInformation specInfo,
+    bool isMustTailCall, BridgedGenericSpecializationInformation specInfo,
     OptionalBridgedInstruction argLocsFrom) const {
   llvm::SmallVector<swift::SILValue, 16> argValues;
   swift::ApplyOptions applyOpts;
   if (isNonThrowing) { applyOpts |= swift::ApplyFlags::DoesNotThrow; }
   if (isNonAsync) { applyOpts |= swift::ApplyFlags::DoesNotAwait; }
+  if (isMustTailCall) { applyOpts |= swift::ApplyFlags::IsMustTail; }
 
   llvm::ArrayRef<swift::SILValue> args = arguments.getValues(argValues);
   return {unbridged().createApply(
@@ -3290,12 +3310,13 @@ BridgedInstruction BridgedBuilder::createApply(
 BridgedInstruction BridgedBuilder::createTryApply(
     BridgedValue function, BridgedSubstitutionMap subMap,
     BridgedValueArray arguments, BridgedBasicBlock normalBB,
-    BridgedBasicBlock errorBB, bool isNonAsync,
+    BridgedBasicBlock errorBB, bool isNonAsync, bool isMustTailCall,
     BridgedGenericSpecializationInformation specInfo,
     OptionalBridgedInstruction argLocsFrom) const {
   llvm::SmallVector<swift::SILValue, 16> argValues;
   swift::ApplyOptions applyOpts;
   if (isNonAsync) { applyOpts |= swift::ApplyFlags::DoesNotAwait; }
+  if (isMustTailCall) { applyOpts |= swift::ApplyFlags::IsMustTail; }
 
   llvm::ArrayRef<swift::SILValue> args = arguments.getValues(argValues);
   return {unbridged().createTryApply(

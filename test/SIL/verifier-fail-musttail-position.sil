@@ -1,0 +1,23 @@
+// RUN: not --crash %target-sil-opt %s -o /dev/null 2>&1 | %FileCheck %s
+
+// REQUIRES: asserts
+
+// Once SIL is canonical, nothing that emits code may follow a musttail apply.
+
+sil_stage canonical
+
+import Builtin
+import Swift
+
+class C {}
+
+sil @callee : $@convention(thin) (Int) -> Int
+
+// CHECK: code after a musttail apply
+sil [ossa] @release_after_tail_call : $@convention(thin) (Int, @owned C) -> Int {
+bb0(%0 : $Int, %1 : @owned $C):
+  %2 = function_ref @callee : $@convention(thin) (Int) -> Int
+  %3 = apply [musttail] %2(%0) : $@convention(thin) (Int) -> Int
+  destroy_value %1
+  return %3
+}

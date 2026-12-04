@@ -292,6 +292,12 @@ void PartialApplySimplificationPass::processKnownCallee(SILFunction *callee,
   // function directly (or leave it alone, if the partial apply is simple
   // enough already.)
   
+  for (auto faSite : pa.FullApplications) {
+    if (auto fas = FullApplySite::isa(faSite.getInstruction()))
+      if (fas.isMustTailCall())
+        return;
+  }
+
   // Take an arbitrary partial application as an example to compare the others.
   auto examplePA = pa.PartialApplications.front();
   for (auto i = pa.PartialApplications.begin() + 1,

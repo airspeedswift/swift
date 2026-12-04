@@ -370,6 +370,12 @@ private func isCalleeSpecializable(of apply: ApplySite) -> Bool {
   if let callee = apply.referencedFunction,
      callee.isDefinition,
 
+     // A guaranteed tail call must keep calling a function with its caller's
+     // signature, and a function that makes one must keep the signature of
+     // its own tail call's callee.
+     !((apply as? FullApplySite)?.isMustTailCall ?? false),
+     !callee.hasMustTailCall,
+
      // Calling `cloneRecursively` from `SpecializationInfo.cloneClosures`
      // requires the callee having ownership info. Otherwise, the cloner
      // uses `recordFoldedValue` instead of `recordClonedInstruction`, and

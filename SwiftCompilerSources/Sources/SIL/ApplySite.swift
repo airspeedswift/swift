@@ -436,6 +436,21 @@ extension FullApplySite {
     return bridged.FullApplySite_numIndirectResultArguments()
   }
 
+  /// Whether this is a guaranteed tail call (`apply [musttail]` or
+  /// `try_apply [musttail]`), which must lower to an LLVM `musttail` call.
+  /// Always false for a `begin_apply`.
+  public var isMustTailCall: Bool {
+    return bridged.FullApplySite_isMustTailCall()
+  }
+
+  /// Makes this `apply` or `try_apply` a guaranteed tail call, or an ordinary
+  /// call.
+  public func set(isMustTailCall: Bool, _ context: some MutatingContext) {
+    context.notifyInstructionsChanged()
+    bridged.FullApplySite_setMustTailCall(isMustTailCall)
+    context.notifyInstructionChanged(self)
+  }
+
   /// The direct result or yields produced by this apply. This does
   /// not include any potential results returned by a coroutine
   /// (end_apply results).

@@ -260,7 +260,8 @@ private struct CallSiteSpecializer {
     let specializedFunctionRef = builder.createFunctionRef(self.callee.specialized)
     let specializedApply = builder.createApply(
       function: specializedFunctionRef, self.apply.substitutionMap, arguments: arguments,
-      isNonThrowing: self.apply.isNonThrowing, isNonAsync: self.apply.isNonAsync)
+      isNonThrowing: self.apply.isNonThrowing, isNonAsync: self.apply.isNonAsync,
+      isMustTailCall: self.apply.isMustTailCall)
     return specializedApply
   }
 

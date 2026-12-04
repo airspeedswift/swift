@@ -2417,8 +2417,51 @@ public:
             "result");
   }
 
+  /// Whether control flows from \p it to a 'return' or 'throw' (through
+  /// unconditional branches) without running anything that emits code.
+  bool reachesExitWithNoCode(SILBasicBlock::iterator it) {
+    llvm::SmallPtrSet<SILBasicBlock *, 4> visited;
+    while (true) {
+      SILInstruction &inst = *it;
+      if (isa<ReturnInst>(inst) || isa<ThrowInst>(inst) ||
+          isa<ThrowAddrInst>(inst) || isa<UnreachableInst>(inst))
+        return true;
+      if (auto *br = dyn_cast<BranchInst>(&inst)) {
+        if (!visited.insert(br->getDestBB()).second)
+          return false;
+        it = br->getDestBB()->begin();
+        continue;
+      }
+      // Deallocating the caller's stack is subsumed by the tail call, which
+      // reuses the frame. (Lowering can allocate temporaries the call does not
+      // use, and IRGen does not deallocate them on the tail call's path.)
+      if (isa<TermInst>(inst) ||
+          (!emitsNoMachineCode(&inst) && !isa<DeallocStackInst>(inst)))
+        return false;
+      ++it;
+    }
+  }
+
+  /// Once the mandatory pipeline has prepared a guaranteed tail call
+  /// ('become'), no later pass may put code after it: LLVM requires the
+  /// musttail call to be immediately followed by its return.
+  void checkMustTailPosition(FullApplySite site) {
+    if (!site.isMustTailCall() || F.getFunctionStage() == SILStage::Raw)
+      return;
+    if (auto *ai = dyn_cast<ApplyInst>(site.getInstruction())) {
+      require(reachesExitWithNoCode(std::next(ai->getIterator())),
+              "code after a musttail apply");
+      return;
+    }
+    auto *tai = cast<TryApplyInst>(site.getInstruction());
+    require(reachesExitWithNoCode(tai->getNormalBB()->begin()) &&
+                reachesExitWithNoCode(tai->getErrorBB()->begin()),
+            "code after a musttail try_apply");
+  }
+
   void checkApplyInst(ApplyInst *AI) {
     checkFullApplySite(AI);
+    checkMustTailPosition(AI);
 
     SILFunctionConventions calleeConv(AI->getSubstCalleeType(), fnConv.silConv);
     requireSameType(
@@ -2446,6 +2489,7 @@ public:
 
   void checkTryApplyInst(TryApplyInst *AI) {
     checkFullApplySite(AI);
+    checkMustTailPosition(AI);
 
     SILFunctionConventions calleeConv(AI->getSubstCalleeType(), fnConv.silConv);
 
@@ -2486,6 +2530,8 @@ public:
 
   void checkBeginApplyInst(BeginApplyInst *AI) {
     checkFullApplySite(AI);
+    require(!AI->getApplyOptions().contains(ApplyFlags::IsMustTail),
+            "begin_apply cannot be a guaranteed tail call");
     
     require(F.getFunctionStage() == SILStage::Raw
             || !AI->isUnresolved(),

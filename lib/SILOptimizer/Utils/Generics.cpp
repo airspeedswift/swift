@@ -393,6 +393,12 @@ static bool shouldNotSpecialize(SILFunction *Callee, SILFunction *Caller,
   if (Callee->hasSemanticsAttr(semantics::OPTIMIZE_SIL_SPECIALIZE_GENERIC_NEVER))
     return true;
 
+  // A function that makes a guaranteed tail call must keep the signature of
+  // that call's callee. A specialization would reabstract its parameters and
+  // put code after the tail call.
+  if (Callee->hasMustTailCall())
+    return true;
+
   if (Caller &&
       Caller->getEffectiveOptimizationMode() == OptimizationMode::ForSize &&
       Callee->hasSemanticsAttr(semantics::OPTIMIZE_SIL_SPECIALIZE_GENERIC_SIZE_NEVER)) {
@@ -514,6 +520,12 @@ bool ReabstractionInfo::prepareAndCheck(ApplySite Apply, SILFunction *Callee,
   assert(ParamSubs.isEffectivelyGeneric());
 
   if (shouldNotSpecialize(Callee, Apply ? Apply.getFunction() : nullptr))
+    return false;
+
+  // Specializing the callee of a guaranteed tail call would change the
+  // callee's signature, and reabstracting the call's arguments or result would
+  // put code around the call.
+  if (Apply && Apply.isMustTailCall())
     return false;
 
   SpecializedGenericEnv = nullptr;

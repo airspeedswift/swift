@@ -63,6 +63,9 @@ let embeddedWitnessCallSpecialization = FunctionPass(name: "embedded-witness-cal
 
 private func specializeDirectWitnessMethodCall(apply: FullApplySite, _ context: FunctionPassContext) {
   guard apply.callee.type.functionTypeRepresentation == .witnessMethod,
+        // The specialization has a different calling convention, which a
+        // guaranteed tail call's caller would no longer match.
+        !apply.isMustTailCall,
         let callee = apply.referencedFunction,
         callee.isDefinition
   else {

@@ -435,6 +435,61 @@ public:
   // value which would be returned directly cannot fit into registers.
   Address IndirectReturn;
 
+  // The musttail call emitted for a 'become' in the block currently being
+  // emitted, if any. LLVM requires such a call to be immediately followed by a
+  // 'ret' of its result, so the block's terminator forwards it instead of
+  // branching to the function's shared epilog. Reset at each block.
+  llvm::CallBase *PendingMustTailCall = nullptr;
+  std::optional<SILLocation> PendingMustTailLoc;
+
+  // Set by a 'musttail_invariant' builtin in the current block and cleared once
+  // the block's 'musttail' call + 'ret' has been emitted. If still valid when
+  // the block finishes, the tail call was lost and compilation fails naming it.
+  std::optional<SILLocation> ExpectedMustTailLoc;
+
+  /// Check that \p call, emitted for a guaranteed tail call, can be an LLVM
+  /// musttail call from the current function. The become-tail-call-checker
+  /// pass has already checked the SIL signatures, so a mismatch here is one
+  /// that only shows in this target's lowering; diagnose it, and make the call
+  /// an ordinary call so the IR stays valid.
+  bool checkMustTailSignature(llvm::CallBase *call, SILLocation loc);
+
+  /// Return the result of a musttail call. LLVM requires the call to be
+  /// followed directly by its 'ret', so first drop the dead code emitted after
+  /// it from the call's result -- the element extractions of an aggregate
+  /// result, for instance.
+  void emitMustTailReturn(llvm::CallBase *call, SILLocation loc) {
+    llvm::BasicBlock *bb = call->getParent();
+    assert(bb == Builder.GetInsertBlock() && "musttail call in another block");
+    while (&bb->back() != call) {
+      llvm::Instruction *last = &bb->back();
+      if (!last->use_empty() || last->mayHaveSideEffects())
+        break;
+      last->eraseFromParent();
+    }
+    Builder.SetInsertPoint(bb);
+    auto *callInst = dyn_cast<llvm::CallInst>(call);
+    if (&bb->back() != call || !callInst || !callInst->isMustTailCall()) {
+      if (callInst)
+        callInst->setTailCallKind(llvm::CallInst::TCK_None);
+      if (!IGM.Context.Diags.hadAnyError()) {
+        IGM.Context.Diags.diagnose(loc.getSourceLoc(),
+                                   diag::become_irgen_not_lowered_as_tail_call);
+      }
+      ExpectedMustTailLoc = std::nullopt;
+      if (CurFn->getReturnType()->isVoidTy())
+        Builder.CreateRetVoid();
+      else
+        Builder.CreateUnreachable();
+      return;
+    }
+    ExpectedMustTailLoc = std::nullopt;
+    if (call->getType()->isVoidTy())
+      Builder.CreateRetVoid();
+    else
+      Builder.CreateRet(call);
+  }
+
   // A cached dominance analysis.
   std::unique_ptr<DominanceInfo> Dominance;
 
@@ -3092,6 +3147,10 @@ void IRGenSILFunction::visitSILBasicBlock(SILBasicBlock *BB) {
   if (IGM.DebugInfo)
     IGM.DebugInfo->clearLoc(Builder);
 
+  PendingMustTailCall = nullptr;
+  PendingMustTailLoc = std::nullopt;
+  ExpectedMustTailLoc = std::nullopt;
+
   bool InEntryBlock = BB->pred_empty();
 
   // Set this block as the dominance point.  This implicitly communicates
@@ -3186,6 +3245,14 @@ void IRGenSILFunction::visitSILBasicBlock(SILBasicBlock *BB) {
       }
     }
 #endif
+  }
+
+  if (ExpectedMustTailLoc) {
+    if (!IGM.Context.Diags.hadAnyError()) {
+      IGM.Context.Diags.diagnose(ExpectedMustTailLoc->getSourceLoc(),
+                                 diag::become_irgen_not_lowered_as_tail_call);
+    }
+    ExpectedMustTailLoc = std::nullopt;
   }
 
   assert(Builder.hasPostTerminatorIP() && "SIL bb did not terminate block?!");
@@ -4069,6 +4136,13 @@ void IRGenSILFunction::visitBuiltinInst(swift::BuiltinInst *i) {
   case BuiltinValueKind::CreateAsyncTask:
     return emitBuiltinCreateAsyncTask(*this, i);
 
+  case BuiltinValueKind::MustTailInvariant: {
+    ExpectedMustTailLoc = i->getLoc();
+    Explosion empty;
+    setLoweredExplosion(i, empty);
+    return;
+  }
+
   default:
     break;
   }
@@ -4101,6 +4175,93 @@ void IRGenSILFunction::visitApplyInst(swift::ApplyInst *i) {
 
 void IRGenSILFunction::visitTryApplyInst(swift::TryApplyInst *i) {
   visitFullApplySite(i);
+}
+
+/// The ABI-affecting parameter attributes LLVM requires a 'musttail' call and
+/// its caller to agree on (mirrors getParameterABIAttributes in the LLVM IR
+/// verifier).
+static llvm::AttrBuilder mustTailABIAttributes(llvm::LLVMContext &ctx,
+                                               unsigned index,
+                                               llvm::AttributeList attrs) {
+  static const llvm::Attribute::AttrKind abiAttrs[] = {
+      llvm::Attribute::StructRet,      llvm::Attribute::ByVal,
+      llvm::Attribute::InAlloca,       llvm::Attribute::InReg,
+      llvm::Attribute::StackAlignment, llvm::Attribute::SwiftSelf,
+      llvm::Attribute::SwiftCoro,      llvm::Attribute::SwiftAsync,
+      llvm::Attribute::SwiftError,     llvm::Attribute::Preallocated,
+      llvm::Attribute::ByRef};
+  llvm::AttrBuilder result(ctx);
+  for (auto kind : abiAttrs) {
+    auto attr = attrs.getParamAttrs(index).getAttribute(kind);
+    if (attr.isValid())
+      result.addAttribute(attr);
+  }
+  if (attrs.hasParamAttr(index, llvm::Attribute::Alignment) &&
+      (attrs.hasParamAttr(index, llvm::Attribute::ByVal) ||
+       attrs.hasParamAttr(index, llvm::Attribute::ByRef)))
+    result.addAlignmentAttr(attrs.getParamAlignment(index));
+  return result;
+}
+
+/// If \p call cannot be a 'musttail' call from \p caller, describe why;
+/// otherwise return an empty string. LLVM requires a 'musttail' call outside
+/// 'tailcc'/'swifttailcc' to match its caller's prototype exactly. A 'become'
+/// whose callee lowers differently -- an extra generic metadata or context
+/// parameter, a different result -- would otherwise reach the LLVM verifier
+/// (or, without assertions, the backend) and abort compilation.
+static std::string mustTailMismatch(llvm::Function *caller,
+                                    llvm::CallBase *call) {
+  auto *callerTy = caller->getFunctionType();
+  auto *calleeTy = call->getFunctionType();
+  if (caller->getCallingConv() != call->getCallingConv())
+    return "calling conventions differ";
+  if (callerTy->isVarArg() != calleeTy->isVarArg())
+    return "variadic and non-variadic";
+  if (callerTy->getReturnType() != calleeTy->getReturnType())
+    return "result types differ";
+  if (callerTy->getNumParams() != calleeTy->getNumParams())
+    return "the callee takes " + std::to_string(calleeTy->getNumParams()) +
+           " lowered parameters, the caller " +
+           std::to_string(callerTy->getNumParams());
+  for (unsigned i = 0, e = callerTy->getNumParams(); i != e; ++i) {
+    if (callerTy->getParamType(i) != calleeTy->getParamType(i))
+      return "lowered parameter " + std::to_string(i + 1) +
+             " has a different type";
+    auto &ctx = caller->getContext();
+    if (mustTailABIAttributes(ctx, i, caller->getAttributes()) !=
+        mustTailABIAttributes(ctx, i, call->getAttributes()))
+      return "lowered parameter " + std::to_string(i + 1) +
+             " is passed differently";
+  }
+  return "";
+}
+
+/// Whether a guaranteed tail call passes the address of memory in the caller's
+/// own stack frame, which the tail call reuses.
+static bool passesCallerStackMemory(FullApplySite site) {
+  for (SILValue arg : site.getArguments()) {
+    if (arg->getType().isAddress() &&
+        AccessBase::compute(arg).getKind() == AccessBase::Stack)
+      return true;
+  }
+  return false;
+}
+
+bool IRGenSILFunction::checkMustTailSignature(llvm::CallBase *call,
+                                              SILLocation loc) {
+  if (!call) {
+    IGM.Context.Diags.diagnose(loc.getSourceLoc(),
+                               diag::become_irgen_not_lowered_as_tail_call);
+    return false;
+  }
+  auto why = mustTailMismatch(CurFn, call);
+  if (why.empty())
+    return true;
+  if (auto *callInst = dyn_cast<llvm::CallInst>(call))
+    callInst->setTailCallKind(llvm::CallInst::TCK_None);
+  IGM.Context.Diags.diagnose(loc.getSourceLoc(),
+                             diag::become_lowered_signature_mismatch, why);
+  return false;
 }
 
 void IRGenSILFunction::visitFullApplySite(FullApplySite site) {
@@ -4266,6 +4427,21 @@ void IRGenSILFunction::visitFullApplySite(FullApplySite site) {
   // Add all those arguments.
   emission->setArgs(llArgs, false, &witnessMetadata);
 
+  // A 'become' guaranteed tail call must be lowered to an LLVM musttail call.
+  if (site.isMustTailCall()) {
+    if (passesCallerStackMemory(site)) {
+      // LoadableByAddress passes a large value through memory. A copy in the
+      // caller's frame does not survive the tail call; only the caller's own
+      // indirect parameter can be forwarded.
+      auto loc = site.getLoc().getSourceLoc();
+      IGM.Context.Diags.diagnose(loc, diag::become_passes_caller_stack_memory);
+      IGM.Context.Diags.diagnose(loc,
+                                 diag::become_passes_caller_stack_memory_hint);
+    } else {
+      emission->setMustTail();
+    }
+  }
+
   SILInstruction *i = site.getInstruction();
 
   Explosion result;
@@ -4280,6 +4456,16 @@ void IRGenSILFunction::visitFullApplySite(FullApplySite site) {
       setCorrespondingLoweredValues(apply->getResults(), result);
     } else {
       setLoweredExplosion(apply, result);
+    }
+    // A guaranteed tail call must be immediately followed by a 'ret' of its
+    // result; the block's terminator emits that instead of a branch to the
+    // shared epilog.
+    if (apply->isMustTailCall()) {
+      llvm::CallBase *call = emission->getLastEmittedCall();
+      if (checkMustTailSignature(call, apply->getLoc())) {
+        PendingMustTailCall = call;
+        PendingMustTailLoc = apply->getLoc();
+      }
     }
     emission->end();
 
@@ -4297,6 +4483,27 @@ void IRGenSILFunction::visitFullApplySite(FullApplySite site) {
     emission->end();
   } else {
     auto tryApplyInst = cast<TryApplyInst>(i);
+
+    // A guaranteed *throwing* tail call ('become try f()'): emit the musttail
+    // call followed by a verbatim forwarding 'ret', and drop the error branch
+    // entirely. Because 'musttail' requires the caller and callee signatures to
+    // match, the callee's return value (and its swifterror flag in x21) IS the
+    // caller's return value; the thrown error propagates as our own via the
+    // forwarded swifterror register. There is nothing to load, compare, or
+    // branch on.
+    if (site.isMustTailCall()) {
+      llvm::CallBase *call = emission->getLastEmittedCall();
+      emission->end();
+      (void)result.claimAll();
+      if (!checkMustTailSignature(call, tryApplyInst->getLoc())) {
+        // The diagnostic fails the compilation; keep the IR well-formed.
+        ExpectedMustTailLoc = std::nullopt;
+        Builder.CreateUnreachable();
+        return;
+      }
+      emitMustTailReturn(call, tryApplyInst->getLoc());
+      return;
+    }
 
     // Load the error value.
     SILFunctionConventions substConv(substCalleeType, IGM.silConv);
@@ -4898,6 +5105,16 @@ static bool canPeepholeLoadToReturn(IRGenModule &IGM, swift::ReturnInst *r) {
 }
 
 void IRGenSILFunction::visitReturnInst(swift::ReturnInst *i) {
+  // A 'become' tail call in this block: LLVM requires the musttail call to be
+  // followed by a 'ret' of the call itself, not of the call's result
+  // re-exploded and re-assembled into the function's return type.
+  if (auto *call = PendingMustTailCall) {
+    PendingMustTailCall = nullptr;
+    (void)getLoweredExplosion(i->getOperand()).claimAll();
+    emitMustTailReturn(call, *PendingMustTailLoc);
+    return;
+  }
+
   Explosion result = getLoweredExplosion(i->getOperand());
 
   // Implicitly autorelease the return value if the function's result
@@ -5762,6 +5979,16 @@ void IRGenSILFunction::visitDynamicMethodBranchInst(DynamicMethodBranchInst *i){
 }
 
 void IRGenSILFunction::visitBranchInst(swift::BranchInst *i) {
+  // A 'become' tail call branches to the function's shared epilog block in SIL,
+  // but LLVM requires the musttail call to be immediately followed by a 'ret'.
+  // Return its result here; the epilog is still emitted for its other
+  // predecessors.
+  if (auto *call = PendingMustTailCall) {
+    PendingMustTailCall = nullptr;
+    emitMustTailReturn(call, *PendingMustTailLoc);
+    return;
+  }
+
   LoweredBB &lbb = getLoweredBB(i->getDestBB());
   addIncomingSILArgumentsToPHINodes(*this, lbb, i->getArgs());
   Builder.CreateBr(lbb.bb);
@@ -7201,6 +7428,9 @@ void IRGenSILFunction::visitAllocRefDynamicInst(swift::AllocRefDynamicInst *i) {
 }
 
 void IRGenSILFunction::visitDeallocStackInst(swift::DeallocStackInst *i) {
+  // The frame is gone once a tail call in this block has been made.
+  if (PendingMustTailCall)
+    return;
   if (auto *closure = dyn_cast<PartialApplyInst>(i->getOperand())) {
     assert(closure->isOnStack());
     auto stackAddr = LoweredPartialApplyAllocations[i->getOperand()];

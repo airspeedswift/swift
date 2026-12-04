@@ -832,6 +832,11 @@ BUILTIN_MISC_OPERATION(Unreachable, "unreachable", "", Special)
 /// conditionallyUnreachable has type () -> Never
 BUILTIN_MISC_OPERATION(CondUnreachable, "conditionallyUnreachable", "", Special)
 
+/// musttail_invariant has type () -> (). Marks a 'become' path so that any
+/// transformation or lowering step that loses the guaranteed tail call fails
+/// compilation naming the 'become'.
+BUILTIN_MISC_OPERATION(MustTailInvariant, "musttail_invariant", "", Special)
+
 /// DestroyArray has type (T.Type, Builtin.RawPointer, Builtin.Word) -> ()
 BUILTIN_MISC_OPERATION(DestroyArray, "destroyArray", "", Special)
 

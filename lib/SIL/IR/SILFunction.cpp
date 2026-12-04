@@ -320,6 +320,24 @@ void SILFunction::init(
   setGenericEnvironment(genericEnv);
 }
 
+bool SILFunction::hasMustTailCall() const {
+  for (auto &block : *this) {
+    for (auto &inst : block) {
+      if (auto *apply = dyn_cast<ApplyInst>(&inst)) {
+        if (apply->isMustTailCall())
+          return true;
+      } else if (auto *tryApply = dyn_cast<TryApplyInst>(&inst)) {
+        if (tryApply->isMustTailCall())
+          return true;
+      } else if (auto *bi = dyn_cast<BuiltinInst>(&inst)) {
+        if (bi->getBuiltinInfo().ID == BuiltinValueKind::MustTailInvariant)
+          return true;
+      }
+    }
+  }
+  return false;
+}
+
 bool SILFunction::hasLoweredAddresses() const {
   // Lowered if:
   // - This function was individually lowered by AddressLowering

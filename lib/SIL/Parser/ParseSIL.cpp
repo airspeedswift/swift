@@ -7416,6 +7416,18 @@ bool SILParser::parseCallInstruction(SILLocation InstLoc,
       continue;
     }
 
+    if (AttrName == "musttail") {
+      assert(!bool(AttrValue));
+      if (Opcode != SILInstructionKind::ApplyInst &&
+          Opcode != SILInstructionKind::TryApplyInst) {
+        P.diagnose(AttrLoc, diag::sil_invalid_attribute_for_instruction,
+                   AttrName, getSILInstructionName(Opcode));
+        return true;
+      }
+      ApplyOpts |= ApplyFlags::IsMustTail;
+      continue;
+    }
+
     if (AttrName == "callee_guaranteed") {
       assert(!bool(AttrValue));
       PartialApplyConvention = ParameterConvention::Direct_Guaranteed;

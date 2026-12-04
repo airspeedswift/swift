@@ -80,6 +80,7 @@ private func tryTransformThickToThinCallee(of apply: ApplyInst, _ context: Simpl
                                        arguments: Array(apply.arguments),
                                        isNonThrowing: apply.isNonThrowing,
                                        isNonAsync: apply.isNonAsync,
+                                       isMustTailCall: apply.isMustTailCall,
                                        specializationInfo: apply.specializationInfo)
     apply.replace(with: newApply, context)
     return true
@@ -192,6 +193,7 @@ private func tryReplaceExistentialArchetype(of apply: ApplyInst, _ context: Simp
       apply.replaceOpenedArchetypeInSubstitutions(withConcreteType: concreteType, context),
       arguments: newArgs,
       isNonThrowing: apply.isNonThrowing, isNonAsync: apply.isNonAsync,
+      isMustTailCall: apply.isMustTailCall,
       specializationInfo: apply.specializationInfo)
     apply.replace(with: newApply, context)
 
@@ -222,6 +224,7 @@ private func tryRemoveUninhabitedErrorEdge(of tryApply: TryApplyInst, _ context:
                                   arguments: Array(tryApply.arguments),
                                   isNonThrowing: true,
                                   isNonAsync: tryApply.isNonAsync,
+                                  isMustTailCall: tryApply.isMustTailCall,
                                   specializationInfo: tryApply.specializationInfo,
                                   argumentLocationsFrom: tryApply)
   builder.createBranch(to: tryApply.normalBlock, arguments: [apply])
@@ -247,6 +250,7 @@ private func tryReplaceExistentialArchetype(of tryApply: TryApplyInst, _ context
       arguments: newArgs,
       normalBlock: tryApply.normalBlock, errorBlock: tryApply.errorBlock,
       isNonAsync: tryApply.isNonAsync,
+      isMustTailCall: tryApply.isMustTailCall,
       specializationInfo: tryApply.specializationInfo)
     context.erase(instruction: tryApply)
 

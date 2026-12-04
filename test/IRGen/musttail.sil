@@ -1,0 +1,78 @@
+// RUN: %target-sil-opt %s | %target-sil-opt | %FileCheck --check-prefix=SIL %s
+// RUN: %target-swift-frontend -emit-ir %s | %FileCheck --check-prefix=IR %s
+// RUN: %target-swift-frontend -emit-ir -O %s | %FileCheck --check-prefix=IR %s
+
+// REQUIRES: CODEGENERATOR=AArch64 || CODEGENERATOR=X86
+
+// An apply marked [musttail] is a guaranteed tail call: it round-trips through
+// the SIL printer and parser, and IRGen emits an LLVM 'musttail' call followed
+// directly by a return of the call.
+
+sil_stage canonical
+
+import Builtin
+import Swift
+
+sil @callee : $@convention(thin) (Int) -> Int
+sil @pairCallee : $@convention(thin) (Int) -> (Int, Int)
+sil @voidCallee : $@convention(thin) (Int) -> ()
+sil @twoArgCallee : $@convention(thin) (Int, Builtin.Int1) -> Int
+
+// SIL-LABEL: sil [noinline] @caller
+// SIL: apply [musttail] {{%.*}}(%0)
+// IR-LABEL: define {{.*}}swiftcc i64 @caller(i64 %0)
+// IR-SAME:  [[$CALLER_ATTRS:#[0-9]+]]
+// IR: [[R:%.*]] = musttail call swiftcc i64 @callee(i64 %0)
+// IR-NEXT: ret i64 [[R]]
+sil [noinline] @caller : $@convention(thin) (Int) -> Int {
+bb0(%0 : $Int):
+  %1 = function_ref @callee : $@convention(thin) (Int) -> Int
+  %2 = apply [musttail] %1(%0) : $@convention(thin) (Int) -> Int
+  return %2 : $Int
+}
+
+// A tuple result is returned as the call's own aggregate, not re-assembled.
+// IR-LABEL: define {{.*}}swiftcc { i64, i64 } @pairCaller(i64 %0)
+// IR: [[R:%.*]] = musttail call swiftcc { i64, i64 } @pairCallee(i64 %0)
+// IR-NEXT: ret { i64, i64 } [[R]]
+sil [noinline] @pairCaller : $@convention(thin) (Int) -> (Int, Int) {
+bb0(%0 : $Int):
+  %1 = function_ref @pairCallee : $@convention(thin) (Int) -> (Int, Int)
+  %2 = apply [musttail] %1(%0) : $@convention(thin) (Int) -> (Int, Int)
+  %3 = tuple_extract %2 : $(Int, Int), 0
+  %4 = tuple_extract %2 : $(Int, Int), 1
+  %5 = tuple (%3 : $Int, %4 : $Int)
+  return %5 : $(Int, Int)
+}
+
+// IR-LABEL: define {{.*}}swiftcc void @voidCaller(i64 %0)
+// IR: musttail call swiftcc void @voidCallee(i64 %0)
+// IR-NEXT: ret void
+sil [noinline] @voidCaller : $@convention(thin) (Int) -> () {
+bb0(%0 : $Int):
+  %1 = function_ref @voidCallee : $@convention(thin) (Int) -> ()
+  %2 = apply [musttail] %1(%0) : $@convention(thin) (Int) -> ()
+  %3 = tuple ()
+  return %3 : $()
+}
+
+// A musttail call that reaches the return through a branch to a shared
+// epilog returns the call directly.
+// IR-LABEL: define {{.*}}swiftcc i64 @branchingCaller(i64 %0, i1 %1)
+// IR: [[R:%.*]] = musttail call swiftcc i64 @twoArgCallee(i64 %0, i1 {{%1|true}})
+// IR-NEXT: ret i64 [[R]]
+sil [noinline] @branchingCaller : $@convention(thin) (Int, Builtin.Int1) -> Int {
+bb0(%0 : $Int, %1 : $Builtin.Int1):
+  cond_br %1, bb1, bb2
+bb1:
+  %3 = function_ref @twoArgCallee : $@convention(thin) (Int, Builtin.Int1) -> Int
+  %4 = apply [musttail] %3(%0, %1) : $@convention(thin) (Int, Builtin.Int1) -> Int
+  br bb3(%4 : $Int)
+bb2:
+  br bb3(%0 : $Int)
+bb3(%7 : $Int):
+  return %7 : $Int
+}
+
+// A function that makes a guaranteed tail call is not inlined by LLVM either.
+// IR: attributes [[$CALLER_ATTRS]] = {{{.*}}noinline

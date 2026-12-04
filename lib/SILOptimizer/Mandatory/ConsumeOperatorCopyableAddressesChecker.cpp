@@ -2022,9 +2022,11 @@ void ConsumeOperatorCopyableAddressesChecker::cloneDeferCalleeAndRewriteUses(
   SILBuilderWithScope builder(*oldApplySite);
   auto *newCalleeRef =
       builder.createFunctionRef(oldApplySite->getLoc(), newCallee);
+  auto *oldAI = dyn_cast<ApplyInst>(oldApplySite.getInstruction());
   auto *newApply =
       builder.createApply(oldApplySite->getLoc(), newCalleeRef,
-                          oldApplySite.getSubstitutionMap(), newArgs);
+                          oldApplySite.getSubstitutionMap(), newArgs,
+                          oldAI ? oldAI->getApplyOptions() : ApplyOptions());
   oldApplySite->replaceAllUsesPairwiseWith(newApply);
   oldApplySite->eraseFromParent();
 }

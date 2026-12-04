@@ -398,6 +398,11 @@ bool PartialApplyCombiner::combine() {
     if (ai.getCallee() != use->get())
       continue;
 
+    // Combining a partial_apply into a guaranteed tail call would change its
+    // parameter list and insert cleanups after the call.
+    if (ai.isMustTailCall())
+      return false;
+
     // We cannot handle generic apply yet. Bail.
     if (ai.hasSubstitutions())
       continue;

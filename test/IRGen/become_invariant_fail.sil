@@ -1,0 +1,18 @@
+// RUN: %target-swift-frontend -emit-ir -parse-sil -verify %s -o /dev/null
+
+sil_stage canonical
+
+import Builtin
+import Swift
+
+sil @callee : $@convention(thin) (Int) -> Int
+
+// End-of-pipeline invariant: if a post-checker pass ever drops [musttail] from
+// a 'become' call, IRGen refuses to emit an ordinary call silently.
+sil @droppedMustTailInCanonicalSIL : $@convention(thin) (Int) -> Int {
+bb0(%0 : $Int):
+  %1 = function_ref @callee : $@convention(thin) (Int) -> Int
+  %2 = builtin "musttail_invariant"() : $() // expected-error {{'become' cannot guarantee a tail call}}
+  %3 = apply %1(%0) : $@convention(thin) (Int) -> Int
+  return %3
+}

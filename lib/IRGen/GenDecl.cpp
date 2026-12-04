@@ -3174,6 +3174,11 @@ static clang::GlobalDecl getClangGlobalDeclForFunction(const clang::Decl *decl) 
 
 static void addLLVMFunctionAttributes(SILFunction *f, Signature &signature) {
   auto &attrs = signature.getMutableAttributes();
+  // As in SIL, inlining a function that makes a guaranteed tail call would put
+  // the tail call in a caller that does not return its result directly.
+  if (f->hasMustTailCall())
+    attrs = attrs.addFnAttribute(signature.getType()->getContext(),
+                                 llvm::Attribute::NoInline);
   switch (f->getInlineStrategy()) {
   case NoInline:
     attrs = attrs.addFnAttribute(signature.getType()->getContext(),

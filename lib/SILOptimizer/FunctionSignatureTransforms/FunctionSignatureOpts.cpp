@@ -112,6 +112,11 @@ static bool canSpecializeFunction(SILFunction *F,
   if (F->isExternalDeclaration())
     return false;
 
+  // A function that makes a guaranteed tail call must keep the signature of
+  // that call's callee; any change to its parameters would break the tail call.
+  if (F->hasMustTailCall())
+    return false;
+
   // For now ignore functions with indirect results.
   if (F->getConventions().hasIndirectSILResults())
     return false;
