@@ -1,0 +1,85 @@
+// RUN: %target-sil-opt -sil-move-only-address-checker -enable-experimental-feature Lifetimes -enable-sil-verify-all %s -verify
+// RUN: %target-sil-opt -sil-move-only-address-checker -enable-experimental-feature Lifetimes -enable-sil-verify-all -move-only-diagnostics-silently-emit-diagnostics %s | %FileCheck %s
+
+// REQUIRES: swift_feature_Lifetimes
+
+// A [read] access that a non-Escapable value depends on keeps the checked
+// memory borrowed until the access ends, as extended by
+// LifetimeDependenceScopeFixup. The memory must not be consumed inside the
+// access, even though the instruction that forms the dependence comes before
+// the consume.
+
+sil_stage raw
+
+import Builtin
+import Swift
+
+struct NE: ~Escapable {}
+
+struct NC: ~Copyable {
+  deinit
+}
+
+sil @borrowNC : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
+sil @consumeNC : $@convention(thin) (@in NC) -> ()
+sil @useNE : $@convention(thin) (@guaranteed NE) -> ()
+sil @makeNC : $@convention(thin) () -> @out NC
+
+// The consume of %1 happens while the access %3, which %5 depends on, is live.
+sil [ossa] @consumeInsideDependenceScope : $@convention(thin) () -> () {
+bb0:
+  %0 = alloc_stack [lexical] [var_decl] $NC, let, name "x"
+  %1 = mark_unresolved_non_copyable_value [consumable_and_assignable] %0 : $*NC // expected-error {{'x' used after consume}}
+  %2 = function_ref @makeNC : $@convention(thin) () -> @out NC
+  %i = apply %2(%1) : $@convention(thin) () -> @out NC
+  %3 = begin_access [read] [static] %1 : $*NC
+  %4 = function_ref @borrowNC : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
+  %r = apply %4(%3) : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
+  %5 = mark_dependence [unresolved] %r : $NE on %3 : $*NC
+  %6 = alloc_stack $NC
+  copy_addr %1 to [init] %6 : $*NC // expected-note {{consumed here}}
+  %7 = function_ref @consumeNC : $@convention(thin) (@in NC) -> ()
+  %8 = apply %7(%6) : $@convention(thin) (@in NC) -> ()
+  dealloc_stack %6 : $*NC
+  %9 = function_ref @useNE : $@convention(thin) (@guaranteed NE) -> ()
+  %10 = apply %9(%5) : $@convention(thin) (@guaranteed NE) -> ()
+  destroy_value %5 : $NE
+  // This end_access has a source location, so the note is attached to it.
+  end_access %3 : $*NC // expected-note {{used here}}
+  destroy_addr %1 : $*NC
+  dealloc_stack %0 : $*NC
+  %t = tuple ()
+  return %t : $()
+}
+
+// The dependent value's access ends before the consume, so the copy becomes a
+// take.
+//
+// CHECK-LABEL: sil [ossa] @consumeAfterDependenceScope :
+// CHECK:         [[ACCESS:%.*]] = begin_access [read] [static]
+// CHECK:         end_access [[ACCESS]]
+// CHECK:         copy_addr [take] {{%.*}} to [init]
+// CHECK-LABEL: } // end sil function 'consumeAfterDependenceScope'
+sil [ossa] @consumeAfterDependenceScope : $@convention(thin) () -> () {
+bb0:
+  %0 = alloc_stack [lexical] [var_decl] $NC, let, name "x"
+  %1 = mark_unresolved_non_copyable_value [consumable_and_assignable] %0 : $*NC
+  %2 = function_ref @makeNC : $@convention(thin) () -> @out NC
+  %i = apply %2(%1) : $@convention(thin) () -> @out NC
+  %3 = begin_access [read] [static] %1 : $*NC
+  %4 = function_ref @borrowNC : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
+  %r = apply %4(%3) : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
+  %5 = mark_dependence [unresolved] %r : $NE on %3 : $*NC
+  %9 = function_ref @useNE : $@convention(thin) (@guaranteed NE) -> ()
+  %10 = apply %9(%5) : $@convention(thin) (@guaranteed NE) -> ()
+  destroy_value %5 : $NE
+  end_access %3 : $*NC
+  %6 = alloc_stack $NC
+  copy_addr %1 to [init] %6 : $*NC
+  %7 = function_ref @consumeNC : $@convention(thin) (@in NC) -> ()
+  %8 = apply %7(%6) : $@convention(thin) (@in NC) -> ()
+  dealloc_stack %6 : $*NC
+  dealloc_stack %0 : $*NC
+  %t = tuple ()
+  return %t : $()
+}

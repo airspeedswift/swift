@@ -269,6 +269,7 @@ func testConsumeAndCaptureSpanReturnElement(array: consuming [Int]) -> Int {
   return closure_consuming_array_int(array) { span[0] }
   // expected-error@-1{{overlapping accesses to 'array', but deinitialization requires exclusive access}}
   // expected-note@-2{{consumed here}}
+  // expected-note@-3{{used here}}
 }
 
 func closure_span(_ f: ()->Span<Int>) -> Span<Int> { f() }
