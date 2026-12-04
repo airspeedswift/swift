@@ -15,7 +15,9 @@
 // borrows it is still in use. When the borrowed type is addressable for
 // dependencies, SILGen passes the variable's address to the borrowing call, and
 // the read access that the dependent value depends on must keep the variable
-// alive until the access ends.
+// borrowed until the access ends. LifetimeDependenceScopeFixup extends that
+// access to the end of the dependent variable's scope, as it does for a
+// `consuming` parameter or a `var`.
 
 struct R: ~Escapable {
   @_lifetime(borrow o)
@@ -38,11 +40,26 @@ struct A: ~Copyable {
   func r() -> R { R(self) }
 }
 
+struct B: ~Copyable {
+  var v = 0
+  deinit {}
+}
+
 struct Holder: ~Copyable {
   var a: A
 }
 
+// No deinit, so its fields can be consumed separately.
+struct Pair: ~Copyable {
+  let a: A
+  let b: B
+}
+
 func eat(_ a: consuming A) {}
+func eatB(_ b: consuming B) {}
+func eatPair(_ p: consuming Pair) {}
+func takeClosure(_ f: () -> ()) { f() }
+func cond() -> Bool { true }
 
 // MARK: - `let` bindings
 
@@ -76,6 +93,86 @@ func letMoveIntoLet() {
   _ = b
 }
 
+func letDependentCopied() {
+  let a = A() // expected-error {{'a' used after consume}}
+  let r = a.r()
+  let r2 = copy r
+  eat(a) // expected-note {{consumed here}}
+  r2.use() // expected-note {{used here}}
+}
+
+func letDependentCaptured() {
+  let a = A() // expected-error {{'a' used after consume}}
+  let r = a.r()
+  eat(a) // expected-note {{consumed here}}
+  takeClosure { r.use() } // expected-note {{used here}}
+}
+
+// MARK: - Control flow
+
+func consumeOnBothPaths() {
+  let a = A() // expected-error 2 {{'a' used after consume}}
+  let r = a.r()
+  if cond() {
+    eat(a) // expected-note {{consumed here}}
+  } else {
+    _ = consume a // expected-note {{consumed here}}
+  }
+  r.use() // expected-note 2 {{used here}}
+}
+
+func consumeInLoopBody(_ n: Int) {
+  let a = A() // expected-error {{'a' used after consume}}
+  let r = a.r()
+  for _ in 0..<n {
+    r.use()
+  }
+  eat(a) // expected-note {{consumed here}}
+  r.use() // expected-note {{used here}}
+}
+
+func borrowOnOnePath() {
+  let a = A()
+  if cond() {
+    let r = a.r()
+    r.use()
+  }
+  eat(a)
+}
+
+func borrowInLoop(_ n: Int) {
+  let a = A()
+  for _ in 0..<n {
+    let r = a.r()
+    r.use()
+  }
+  eat(a)
+}
+
+// MARK: - Projections
+
+func consumeWholeAggregateWhileFieldBorrowed() {
+  let p = Pair(a: A(), b: B()) // expected-error {{'p' used after consume}}
+  let r = p.a.r()
+  eatPair(p) // expected-note {{consumed here}}
+  r.use() // expected-note {{used here}}
+}
+
+func consumeBorrowedField() {
+  let p = Pair(a: A(), b: B()) // expected-error {{'p' used after consume}}
+  let r = p.a.r()
+  eat(p.a) // expected-note {{consumed here}}
+  r.use() // expected-note {{used here}}
+}
+
+// Only `p.a` is borrowed.
+func consumeOtherField() {
+  let p = Pair(a: A(), b: B())
+  let r = p.a.r()
+  eatB(p.b)
+  r.use()
+}
+
 // MARK: - `consuming` parameters
 //
 // The consume of a `consuming` parameter is a [deinit] access, so static
@@ -102,6 +199,52 @@ func paramMoveIntoAggregate(_ a: consuming A) { // expected-error {{'a' used aft
   // expected-note @-1 {{consumed here}}
   r.use() // expected-note {{used here}}
   _ = h
+}
+
+// MARK: - The borrow lasts until the dependent variable's scope ends
+//
+// A `let` and a `consuming` parameter are treated the same way: the borrow
+// does not end at the last use of `r`.
+
+func letConsumeAfterLastUseInScope() {
+  let a = A() // expected-error {{'a' used after consume}}
+  let r = a.r()
+  r.use()
+  eat(a) // expected-note {{consumed here}}
+} // expected-note {{used here}}
+
+func paramConsumeAfterLastUseInScope(_ a: consuming A) { // expected-error {{'a' used after consume}}
+  let r = a.r() // expected-note {{conflicting access is here}}
+  r.use()
+  eat(a) // expected-error {{overlapping accesses to 'a', but deinitialization requires exclusive access}}
+  // expected-note @-1 {{consumed here}}
+} // expected-note {{used here}}
+
+// MARK: - `var` and `inout`
+
+func varReassignAfterBorrow() {
+  var a = A()
+  do {
+    let r = a.r()
+    r.use()
+  }
+  a = A()
+  eat(a)
+}
+
+func inoutReassignAfterBorrow(_ a: inout A) {
+  do {
+    let r = a.r()
+    r.use()
+  }
+  a = A()
+}
+
+func inoutReassignWhileBorrowed(_ a: inout A) {
+  let r = a.r() // expected-error {{lifetime-dependent variable 'r' escapes its scope}}
+  // expected-note @-1 {{it depends on this scoped access to variable 'a'}}
+  a = A()
+  r.use() // expected-note {{this use of the lifetime-dependent value is out of scope}}
 }
 
 // MARK: - Valid: the borrow ends before the consume
@@ -162,6 +305,11 @@ struct WithInlineArray: ~Copyable {
 
   @_lifetime(borrow self)
   func r() -> R { R(self) }
+
+  var span: Span<Int> {
+    @_lifetime(borrow self)
+    get { x.span }
+  }
 }
 
 @available(SwiftStdlib 6.2, *)
@@ -173,6 +321,14 @@ func inlineArrayLet() {
   let r = a.r()
   eatInlineArray(a) // expected-note {{consumed here}}
   r.use() // expected-note {{used here}}
+}
+
+@available(SwiftStdlib 6.2, *)
+func inlineArraySpan() -> Int {
+  let a = WithInlineArray() // expected-error {{'a' used after consume}}
+  let s = a.span
+  eatInlineArray(a) // expected-note {{consumed here}}
+  return s.count // expected-note {{used here}}
 }
 
 @available(SwiftStdlib 6.2, *)

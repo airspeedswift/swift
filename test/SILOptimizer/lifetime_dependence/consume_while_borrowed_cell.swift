@@ -3,6 +3,11 @@
 // RUN:   -enable-experimental-feature Lifetimes \
 // RUN:   -enable-experimental-feature Cells
 
+// RUN: %target-swift-frontend %s -emit-sil -o /dev/null -verify -O \
+// RUN:   -parse-as-library -module-name test \
+// RUN:   -enable-experimental-feature Lifetimes \
+// RUN:   -enable-experimental-feature Cells
+
 // REQUIRES: swift_feature_Lifetimes
 // REQUIRES: swift_feature_Cells
 // REQUIRES: synchronization

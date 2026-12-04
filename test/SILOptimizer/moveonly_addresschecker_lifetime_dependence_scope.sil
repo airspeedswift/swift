@@ -20,10 +20,17 @@ struct NC: ~Copyable {
   deinit
 }
 
+struct Pair: ~Copyable {
+  var first: NC
+  var second: NC
+}
+
 sil @borrowNC : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
 sil @consumeNC : $@convention(thin) (@in NC) -> ()
 sil @useNE : $@convention(thin) (@guaranteed NE) -> ()
 sil @makeNC : $@convention(thin) () -> @out NC
+sil @makePair : $@convention(thin) () -> @out Pair
+sil @cond : $@convention(thin) () -> Builtin.Int1
 
 // The consume of %1 happens while the access %3, which %5 depends on, is live.
 sil [ossa] @consumeInsideDependenceScope : $@convention(thin) () -> () {
@@ -79,6 +86,110 @@ bb0:
   %7 = function_ref @consumeNC : $@convention(thin) (@in NC) -> ()
   %8 = apply %7(%6) : $@convention(thin) (@in NC) -> ()
   dealloc_stack %6 : $*NC
+  dealloc_stack %0 : $*NC
+  %t = tuple ()
+  return %t : $()
+}
+
+// Only the field that the dependence is based on is borrowed: the other field
+// can be consumed inside the access, so its copy becomes a take.
+//
+// CHECK-LABEL: sil [ossa] @consumeOtherFieldInsideDependenceScope :
+// CHECK:         [[ACCESS:%.*]] = begin_access [read] [static]
+// CHECK:         [[SECOND:%.*]] = struct_element_addr {{%.*}}, #Pair.second
+// CHECK:         copy_addr [take] [[SECOND]] to [init]
+// CHECK:         end_access [[ACCESS]]
+// CHECK-LABEL: } // end sil function 'consumeOtherFieldInsideDependenceScope'
+sil [ossa] @consumeOtherFieldInsideDependenceScope : $@convention(thin) () -> () {
+bb0:
+  %0 = alloc_stack [lexical] [var_decl] $Pair, let, name "p"
+  %1 = mark_unresolved_non_copyable_value [consumable_and_assignable] %0 : $*Pair
+  %2 = function_ref @makePair : $@convention(thin) () -> @out Pair
+  %i = apply %2(%1) : $@convention(thin) () -> @out Pair
+  %3 = begin_access [read] [static] %1 : $*Pair
+  %f = struct_element_addr %3 : $*Pair, #Pair.first
+  %4 = function_ref @borrowNC : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
+  %r = apply %4(%f) : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
+  %5 = mark_dependence [unresolved] %r : $NE on %f : $*NC
+  %s = struct_element_addr %1 : $*Pair, #Pair.second
+  %6 = alloc_stack $NC
+  copy_addr %s to [init] %6 : $*NC
+  %7 = function_ref @consumeNC : $@convention(thin) (@in NC) -> ()
+  %8 = apply %7(%6) : $@convention(thin) (@in NC) -> ()
+  dealloc_stack %6 : $*NC
+  %9 = function_ref @useNE : $@convention(thin) (@guaranteed NE) -> ()
+  %10 = apply %9(%5) : $@convention(thin) (@guaranteed NE) -> ()
+  destroy_value %5 : $NE
+  end_access %3 : $*Pair
+  %fa = struct_element_addr %1 : $*Pair, #Pair.first
+  destroy_addr %fa : $*NC
+  dealloc_stack %0 : $*Pair
+  %t = tuple ()
+  return %t : $()
+}
+
+// The field that the dependence is based on is consumed inside the access.
+sil [ossa] @consumeBorrowedFieldInsideDependenceScope : $@convention(thin) () -> () {
+bb0:
+  %0 = alloc_stack [lexical] [var_decl] $Pair, let, name "p"
+  %1 = mark_unresolved_non_copyable_value [consumable_and_assignable] %0 : $*Pair // expected-error {{'p' used after consume}}
+  %2 = function_ref @makePair : $@convention(thin) () -> @out Pair
+  %i = apply %2(%1) : $@convention(thin) () -> @out Pair
+  %3 = begin_access [read] [static] %1 : $*Pair
+  %f = struct_element_addr %3 : $*Pair, #Pair.first
+  %4 = function_ref @borrowNC : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
+  %r = apply %4(%f) : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
+  %5 = mark_dependence [unresolved] %r : $NE on %f : $*NC
+  %ff = struct_element_addr %1 : $*Pair, #Pair.first
+  %6 = alloc_stack $NC
+  copy_addr %ff to [init] %6 : $*NC // expected-note {{consumed here}}
+  %7 = function_ref @consumeNC : $@convention(thin) (@in NC) -> ()
+  %8 = apply %7(%6) : $@convention(thin) (@in NC) -> ()
+  dealloc_stack %6 : $*NC
+  %9 = function_ref @useNE : $@convention(thin) (@guaranteed NE) -> ()
+  %10 = apply %9(%5) : $@convention(thin) (@guaranteed NE) -> ()
+  destroy_value %5 : $NE
+  // This end_access has a source location, so the note is attached to it.
+  end_access %3 : $*Pair // expected-note {{used here}}
+  %fs = struct_element_addr %1 : $*Pair, #Pair.second
+  destroy_addr %fs : $*NC
+  dealloc_stack %0 : $*Pair
+  %t = tuple ()
+  return %t : $()
+}
+
+// The consume is in one block and the end of the access in a later one.
+sil [ossa] @consumeInsideDependenceScopeAcrossBlocks : $@convention(thin) () -> () {
+bb0:
+  %0 = alloc_stack [lexical] [var_decl] $NC, let, name "x"
+  %1 = mark_unresolved_non_copyable_value [consumable_and_assignable] %0 : $*NC // expected-error {{'x' used after consume}}
+  %2 = function_ref @makeNC : $@convention(thin) () -> @out NC
+  %i = apply %2(%1) : $@convention(thin) () -> @out NC
+  %3 = begin_access [read] [static] %1 : $*NC
+  %4 = function_ref @borrowNC : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
+  %r = apply %4(%3) : $@convention(thin) (@in_guaranteed NC) -> @lifetime(borrow address_for_deps 0) @owned NE
+  %5 = mark_dependence [unresolved] %r : $NE on %3 : $*NC
+  %c = function_ref @cond : $@convention(thin) () -> Builtin.Int1
+  %cv = apply %c() : $@convention(thin) () -> Builtin.Int1
+  cond_br %cv, bb1, bb2
+
+bb1:
+  %6 = alloc_stack $NC
+  copy_addr %1 to [init] %6 : $*NC // expected-note {{consumed here}}
+  %7 = function_ref @consumeNC : $@convention(thin) (@in NC) -> ()
+  %8 = apply %7(%6) : $@convention(thin) (@in NC) -> ()
+  dealloc_stack %6 : $*NC
+  br bb3
+
+bb2:
+  br bb3
+
+bb3:
+  %9 = function_ref @useNE : $@convention(thin) (@guaranteed NE) -> ()
+  %10 = apply %9(%5) : $@convention(thin) (@guaranteed NE) -> ()
+  destroy_value %5 : $NE
+  end_access %3 : $*NC // expected-note {{used here}}
+  destroy_addr %1 : $*NC
   dealloc_stack %0 : $*NC
   %t = tuple ()
   return %t : $()

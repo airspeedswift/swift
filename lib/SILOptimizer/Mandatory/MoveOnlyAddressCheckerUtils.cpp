@@ -1828,35 +1828,6 @@ struct CopiedLoadBorrowEliminationState {
   }
 };
 
-/// Returns true if \p access is the base of a lifetime dependence, i.e. some
-/// value borrows the memory for the duration of the access scope.
-///
-/// LifetimeDependenceScopeFixup extends such an access over every use of the
-/// dependent value, so the access scope, not the instruction that forms the
-/// dependence, is the extent of the borrow.
-static bool isLifetimeDependenceBaseScope(BeginAccessInst *access) {
-  SmallVector<SILValue, 4> worklist;
-  worklist.push_back(access);
-  while (!worklist.empty()) {
-    SILValue addr = worklist.pop_back_val();
-    for (auto *use : addr->getUses()) {
-      auto *user = use->getUser();
-      if (auto md = MarkDependenceInstruction(user)) {
-        if (use->get() == md.getBase())
-          return true;
-        continue;
-      }
-      // Look through markers and projections that do not end the access.
-      if (isa<MarkUnresolvedNonCopyableValueInst>(user) ||
-          isa<StructElementAddrInst>(user) ||
-          isa<TupleElementAddrInst>(user)) {
-        worklist.push_back(cast<SingleValueInstruction>(user));
-      }
-    }
-  }
-  return false;
-}
-
 static TransitiveAddressWalkerTransitiveUseVisitation
 shouldVisitAsEndPointUse(Operand *op) {
   // If an access is static and marked as "no nested conflict", we use that
@@ -2419,21 +2390,6 @@ struct GatherUsesVisitor : public TransitiveAddressWalker<GatherUsesVisitor> {
 
 GatherUsesVisitor::TransitiveUseVisitation
 GatherUsesVisitor::visitTransitiveUseAsEndPointUse(Operand *op) {
-  // A read access that a non-Escapable value depends on borrows the memory
-  // until the access ends, not just at the instruction that forms the
-  // dependence. Visit the begin_access itself as well as its uses so that it is
-  // recorded as a liveness use that extends to its end_access instructions.
-  // Otherwise the memory could be consumed while the dependent value is still
-  // in use.
-  if (auto *access = dyn_cast<BeginAccessInst>(op->getUser())) {
-    if (access->getAccessKind() == SILAccessKind::Read &&
-        isLifetimeDependenceBaseScope(access)) {
-      auto visitation = shouldVisitAsEndPointUse(op);
-      if (visitation == TransitiveUseVisitation::OnlyUses)
-        return TransitiveUseVisitation::BothUserAndUses;
-      return visitation;
-    }
-  }
   return shouldVisitAsEndPointUse(op);
 }
 
@@ -3217,6 +3173,37 @@ bool GatherUsesVisitor::visitUse(Operand *op) {
     return true;
   }
   
+  // A value that depends on a [read] access of the memory borrows the memory
+  // until the access ends: LifetimeDependenceScopeFixup has extended the access
+  // over all uses of the dependent value. Keep the borrowed part of the memory
+  // live until each end_access, so that it cannot be consumed while the
+  // dependent value is still in use.
+  if (auto md = MarkDependenceInstruction(user)) {
+    if (op->get() == md.getBase()) {
+      auto *access = dyn_cast_or_null<BeginAccessInst>(
+          AccessPathWithBase::computeInScope(op->get()).base);
+      if (access && access->getAccessKind() == SILAccessKind::Read) {
+        LLVM_DEBUG(llvm::dbgs()
+                   << "Found lifetime dependence on read access: " << *user);
+        SmallVector<TypeTreeLeafTypeRange, 2> leafRanges;
+        TypeTreeLeafTypeRange::get(op, getRootAddress(), leafRanges);
+        if (!leafRanges.size()) {
+          LLVM_DEBUG(llvm::dbgs() << "Failed to compute leaf range!\n");
+          return false;
+        }
+        for (auto leafRange : leafRanges) {
+          useState.recordLivenessUse(user, leafRange);
+          for (auto *endAccess : access->getEndAccesses()) {
+            LLVM_DEBUG(llvm::dbgs()
+                       << "    Liveness extends to: " << *endAccess);
+            useState.recordLivenessUse(endAccess, leafRange);
+          }
+        }
+        return true;
+      }
+    }
+  }
+
   // MarkDependence of a partial_apply should already have been visited when
   // we saw the partial_apply.
   if (auto md = dyn_cast<MarkDependenceInst>(user)) {
