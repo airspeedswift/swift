@@ -44,6 +44,7 @@ public:
   void completeCallArg(CodeCompletionExpr *E) override;
   void completeReturnStmt(CodeCompletionExpr *E) override;
   void completeThenStmt(CodeCompletionExpr *E) override;
+  void completeBecomeStmt(CodeCompletionExpr *E) override;
   void completeYieldStmt(CodeCompletionExpr *E,
                          std::optional<unsigned> yieldIndex) override;
 
@@ -72,6 +73,10 @@ void ContextInfoCallbacks::completeReturnStmt(CodeCompletionExpr *E) {
   ParsedExpr = E;
 }
 void ContextInfoCallbacks::completeThenStmt(CodeCompletionExpr *E) {
+  CurDeclContext = P.CurDeclContext;
+  ParsedExpr = E;
+}
+void ContextInfoCallbacks::completeBecomeStmt(CodeCompletionExpr *E) {
   CurDeclContext = P.CurDeclContext;
   ParsedExpr = E;
 }

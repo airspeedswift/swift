@@ -1515,6 +1515,10 @@ public:
     return YS;
   }
 
+  Stmt *visitBecomeStmt(BecomeStmt *BS) {
+    llvm_unreachable("unimplemented");
+  }
+
   Stmt *visitThenStmt(ThenStmt *TS) {
     // These are invalid outside of if/switch expressions, but let's type-check
     // to get extra diagnostics.

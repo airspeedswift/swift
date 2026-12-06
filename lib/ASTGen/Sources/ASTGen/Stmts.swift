@@ -57,6 +57,8 @@ extension ASTGenVisitor {
       return self.generate(returnStmt: node).asStmt
     case .thenStmt(let node):
       return self.generate(thenStmt: node).asStmt
+    case .becomeStmt(let node):
+      return self.generate(becomeStmt: node).asStmt
     case .throwStmt(let node):
       return self.generate(throwStmt: node).asStmt
     case .whileStmt(let node):
@@ -494,6 +496,14 @@ extension ASTGenVisitor {
       self.ctx,
       loc: self.generateSourceLoc(node.returnKeyword),
       expr: self.generate(expr: node.expression)
+    )
+  }
+
+  func generate(becomeStmt node: BecomeStmtSyntax) -> BridgedBecomeStmt {
+    return .createParsed(
+      self.ctx,
+      becomeLoc: self.generateSourceLoc(node.becomeKeyword),
+      result: self.generate(expr: node.expression)
     )
   }
 

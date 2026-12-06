@@ -2654,6 +2654,11 @@ BridgedSwitchStmt BridgedSwitchStmt_createParsed(
     swift::SourceLoc lBraceLoc, BridgedArrayRef cCases,
     swift::SourceLoc rBraceLoc);
 
+SWIFT_NAME("BridgedBecomeStmt.createParsed(_:becomeLoc:result:)")
+BridgedBecomeStmt BridgedBecomeStmt_createParsed(BridgedASTContext cContext,
+                                                 swift::SourceLoc becomeLoc,
+                                                 BridgedExpr cResult);
+
 SWIFT_NAME("BridgedThenStmt.createParsed(_:thenLoc:result:)")
 BridgedThenStmt BridgedThenStmt_createParsed(BridgedASTContext cContext,
                                              swift::SourceLoc thenLoc,

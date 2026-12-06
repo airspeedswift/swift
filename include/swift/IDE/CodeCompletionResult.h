@@ -218,6 +218,7 @@ enum class CompletionKind : uint8_t {
   CallArg,
   ReturnStmtExpr,
   ThenStmtExpr,
+  BecomeStmtExpr,
   YieldStmtExpr,
   ForEachSequence,
 

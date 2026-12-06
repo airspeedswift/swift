@@ -265,6 +265,13 @@ BridgedSwitchStmt BridgedSwitchStmt_createParsed(
                             rBraceLoc, rBraceLoc, cContext.unbridged());
 }
 
+BridgedBecomeStmt BridgedBecomeStmt_createParsed(BridgedASTContext cContext,
+                                                 SourceLoc becomeLoc,
+                                                 BridgedExpr cResult) {
+  return BecomeStmt::createParsed(cContext.unbridged(), becomeLoc,
+                                  cResult.unbridged());
+}
+
 BridgedThenStmt BridgedThenStmt_createParsed(BridgedASTContext cContext,
                                              SourceLoc thenLoc,
                                              BridgedExpr cResult) {

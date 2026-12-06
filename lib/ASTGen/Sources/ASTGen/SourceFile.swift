@@ -99,6 +99,7 @@ extension Parser.LanguageFeatures {
 
     mapFeature(.ReferenceBindings, to: .referenceBindings)
     mapFeature(.ThenStatements, to: .thenStatements)
+    mapFeature(.BecomeStatements, to: .becomeStatements)
     mapFeature(.DoExpressions, to: .doExpressions)
     mapFeature(.NonescapableTypes, to: .nonescapableTypes)
     mapFeature(.TrailingComma, to: .trailingComma)

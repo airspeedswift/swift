@@ -1166,6 +1166,7 @@ private:
       llvm_unreachable("Unsupported statement kind " #STMT);          \
   }
   UNSUPPORTED_STMT(Yield)
+  UNSUPPORTED_STMT(Become)
 #undef UNSUPPORTED_STMT
 
 private:
@@ -2094,6 +2095,7 @@ private:
       llvm_unreachable("Unsupported statement kind " #STMT);          \
   }
   UNSUPPORTED_STMT(Yield)
+  UNSUPPORTED_STMT(Become)
 #undef UNSUPPORTED_STMT
 
 public:

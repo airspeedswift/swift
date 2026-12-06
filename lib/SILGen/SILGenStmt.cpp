@@ -1023,6 +1023,10 @@ void StmtEmitter::visitYieldStmt(YieldStmt *S) {
   SGF.emitYield(S, sources, origTypes, SGF.CoroutineUnwindDest);
 }
 
+void StmtEmitter::visitBecomeStmt(BecomeStmt *S) {
+  llvm_unreachable("unimplemented");
+}
+
 void StmtEmitter::visitThenStmt(ThenStmt *S) {
   auto *E = S->getResult();
 

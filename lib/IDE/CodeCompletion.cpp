@@ -226,6 +226,7 @@ public:
 
   void completeReturnStmt(CodeCompletionExpr *E) override;
   void completeThenStmt(CodeCompletionExpr *E) override;
+  void completeBecomeStmt(CodeCompletionExpr *E) override;
   void completeYieldStmt(CodeCompletionExpr *E,
                          std::optional<unsigned> yieldIndex) override;
   void completeAfterPoundExpr(CodeCompletionExpr *E,
@@ -507,6 +508,12 @@ void CodeCompletionCallbacksImpl::completeThenStmt(CodeCompletionExpr *E) {
   CurDeclContext = P.CurDeclContext;
   CodeCompleteTokenExpr = E;
   Kind = CompletionKind::ThenStmtExpr;
+}
+
+void CodeCompletionCallbacksImpl::completeBecomeStmt(CodeCompletionExpr *E) {
+  CurDeclContext = P.CurDeclContext;
+  CodeCompleteTokenExpr = E;
+  Kind = CompletionKind::BecomeStmtExpr;
 }
 
 void CodeCompletionCallbacksImpl::completeYieldStmt(
@@ -794,6 +801,10 @@ static void addStmtKeywords(CodeCompletionResultSink &Sink, DeclContext *DC,
   };
 #define STMT_KEYWORD(kw) AddStmtKeyword(#kw, CodeCompletionKeywordKind::kw_##kw);
 #include "swift/AST/TokenKinds.def"
+  if (MaybeFuncBody &&
+      DC->getASTContext().LangOpts.hasFeature(Feature::BecomeStatements)) {
+    addKeyword(Sink, "become", CodeCompletionKeywordKind::None, "", flair);
+  }
 }
 
 static void addCaseStmtKeywords(CodeCompletionResultSink &Sink) {
@@ -979,6 +990,7 @@ void CodeCompletionCallbacksImpl::addKeywords(CodeCompletionResultSink &Sink,
     addKeywordsAfterReturn(Sink, CurDeclContext);
     LLVM_FALLTHROUGH;
   case CompletionKind::ThenStmtExpr:
+  case CompletionKind::BecomeStmtExpr:
   case CompletionKind::YieldStmtExpr:
   case CompletionKind::ForEachSequence:
     addSuperKeyword(Sink, CurDeclContext);
@@ -1525,6 +1537,7 @@ void CodeCompletionCallbacksImpl::globalCompletion(SourceLoc CompletionLoc,
   switch (Kind) {
   case CompletionKind::CaseStmtBeginning:
   case CompletionKind::ThenStmtExpr:
+  case CompletionKind::BecomeStmtExpr:
     AddUnresolvedMemberCompletions = true;
     break;
   default:
@@ -1615,6 +1628,7 @@ void CodeCompletionCallbacksImpl::readyForTypeChecking(SourceFile *SrcFile) {
   case CompletionKind::ReturnStmtExpr:
   case CompletionKind::YieldStmtExpr:
   case CompletionKind::ThenStmtExpr:
+  case CompletionKind::BecomeStmtExpr:
     globalCompletion(CompletionLoc, MaybeFuncBody);
     return;
   case CompletionKind::AfterPoundExpr:
@@ -1654,6 +1668,7 @@ void CodeCompletionCallbacksImpl::readyForTypeChecking(SourceFile *SrcFile) {
   case CompletionKind::ReturnStmtExpr:
   case CompletionKind::YieldStmtExpr:
   case CompletionKind::ThenStmtExpr:
+  case CompletionKind::BecomeStmtExpr:
     llvm_unreachable("should be already handled");
     return;
 

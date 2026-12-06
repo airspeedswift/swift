@@ -54,6 +54,7 @@ bool Parser::isStartOfStmt(bool preferExpr) {
   case tok::kw_default:
   case tok::kw_yield:
   case tok::kw_discard:
+  case tok::kw_become:
   case tok::pound_assert:
   case tok::pound_if:
   case tok::pound_warning:
@@ -92,7 +93,8 @@ bool Parser::isStartOfStmt(bool preferExpr) {
     if (!peekToken().is(tok::colon)) {
       // "yield", "discard", and "then" in the right context begins a statement.
       if (isContextualYieldKeyword() || isContextualDiscardKeyword() ||
-          isContextualThenKeyword(preferExpr)) {
+          isContextualThenKeyword(preferExpr) ||
+          isContextualBecomeKeyword(preferExpr)) {
         return true;
       }
       return false;
@@ -562,6 +564,9 @@ ParserResult<Stmt> Parser::parseStmt() {
   if (isContextualThenKeyword(/*preferExpr*/ false))
     Tok.setKind(tok::kw_then);
 
+  if (isContextualBecomeKeyword(/*preferExpr*/ false))
+    Tok.setKind(tok::kw_become);
+
   // This needs to handle everything that `Parser::isStartOfStmt()` accepts as
   // start of statement.
   switch (Tok.getKind()) {
@@ -591,6 +596,9 @@ ParserResult<Stmt> Parser::parseStmt() {
   case tok::kw_then:
     if (LabelInfo) diagnose(LabelInfo.Loc, diag::invalid_label_on_stmt);
     return parseStmtThen(tryLoc);
+  case tok::kw_become:
+    if (LabelInfo) diagnose(LabelInfo.Loc, diag::invalid_label_on_stmt);
+    return parseStmtBecome(tryLoc);
   case tok::kw_throw:
     if (LabelInfo) diagnose(LabelInfo.Loc, diag::invalid_label_on_stmt);
     return parseStmtThrow(tryLoc);
@@ -904,31 +912,31 @@ ParserResult<Stmt> Parser::parseStmtYield(SourceLoc tryLoc) {
            status, YieldStmt::create(Context, yieldLoc, lpLoc, yields, rpLoc));
 }
 
-bool Parser::isContextualThenKeyword(bool preferExpr) {
-  if (!Context.LangOpts.hasFeature(Feature::ThenStatements))
-    return false;
-
-  if (!Tok.isContextualKeyword("then"))
+bool Parser::isContextualStatementKeyword(StringRef keyword, bool preferExpr) {
+  if (!Tok.isContextualKeyword(keyword))
     return false;
 
   // If we want to prefer an expr, and aren't at the start of a newline, then
-  // don't parse a ThenStmt.
+  // don't parse a statement.
   if (preferExpr && !Tok.isAtStartOfLine())
     return false;
 
-  // 'then' immediately followed by '('/'[' is a function/subscript call. If
-  // immediately followed by '.', it's a member access.
-  if (peekToken().isAny(tok::l_paren, tok::l_square, tok::period)) {
+  // The keyword immediately followed by '('/'[' is a function/subscript call.
+  // If immediately followed by '.', it's a member access. If immediately
+  // followed by a code-completion token with no space, complete as an
+  // identifier rather than a statement.
+  if (peekToken().isAny(tok::l_paren, tok::l_square, tok::period,
+                        tok::code_complete)) {
     auto tokEndLoc = Lexer::getLocForEndOfToken(SourceMgr, Tok.getLoc());
     return peekToken().getLoc() != tokEndLoc;
   }
 
-  // 'then' followed by '{' is a trailing closure on a function call.
+  // The keyword followed by '{' is a trailing closure on a function call.
   if (peekToken().is(tok::l_brace))
     return false;
 
-  // If we have 'then' followed by an infix or postfix operator, we know this
-  // must be an expression.
+  // If we have the keyword followed by an infix or postfix operator, we know
+  // this must be an expression.
   if (peekToken().isBinaryOperatorLike() || peekToken().isPostfixOperatorLike())
     return false;
 
@@ -937,6 +945,11 @@ bool Parser::isContextualThenKeyword(bool preferExpr) {
     return false;
 
   return true;
+}
+
+bool Parser::isContextualThenKeyword(bool preferExpr) {
+  return Context.LangOpts.hasFeature(Feature::ThenStatements) &&
+         isContextualStatementKeyword("then", preferExpr);
 }
 
 /// parseStmtThen
@@ -991,6 +1004,68 @@ ParserResult<Stmt> Parser::parseStmtThen(SourceLoc tryLoc) {
 
   return makeParserResult(
       result, ThenStmt::createParsed(Context, thenLoc, result.get()));
+}
+
+bool Parser::isContextualBecomeKeyword(bool preferExpr) {
+  return Context.LangOpts.hasFeature(Feature::BecomeStatements) &&
+         isContextualStatementKeyword("become", preferExpr);
+}
+
+/// parseStmtBecome
+///
+/// stmt-become:
+///   'become' expr
+///
+ParserResult<Stmt> Parser::parseStmtBecome(SourceLoc tryLoc) {
+  SourceLoc becomeLoc = consumeToken(tok::kw_become);
+
+  if (Tok.is(tok::code_complete)) {
+    auto ccLoc = consumeToken();
+    auto *CCE = new (Context) CodeCompletionExpr(ccLoc);
+    if (CodeCompletionCallbacks)
+      CodeCompletionCallbacks->completeBecomeStmt(CCE);
+
+    return makeParserCodeCompletionResult(
+        BecomeStmt::createParsed(Context, becomeLoc, CCE));
+  }
+
+  auto exprLoc = Tok.getLoc();
+
+  // Issue a warning when the expression is on a different line than
+  // the 'become' keyword, but both have the same indentation.
+  if (SourceMgr.getLineAndColumnInBuffer(becomeLoc).second ==
+      SourceMgr.getLineAndColumnInBuffer(exprLoc).second) {
+    diagnose(exprLoc, diag::unindented_code_after_become);
+    diagnose(exprLoc, diag::indent_expression_to_silence);
+  }
+
+  ParserResult<Expr> result = parseExpr(diag::expected_expr_after_become);
+  bool hasCodeCompletion = result.hasCodeCompletion();
+
+  // If we couldn't parse an expr, fill the gap with an ErrorExpr, as
+  // BecomeStmt expects an expression node.
+  if (result.isNull())
+    result = makeParserErrorResult(new (Context) ErrorExpr(exprLoc));
+
+  if (tryLoc.isValid()) {
+    if (!isa<ErrorExpr>(result.get())) {
+      diagnose(tryLoc, diag::try_must_come_after_stmt, /*become=*/4)
+          .fixItInsert(exprLoc, "try ")
+          .fixItRemoveChars(tryLoc, becomeLoc);
+
+      // Note: We can't use tryLoc here because that's outside the BecomeStmt's
+      // source range.
+      result = makeParserResult(new (Context) TryExpr(exprLoc, result.get()));
+    } else {
+      diagnose(tryLoc, diag::try_on_stmt, "become");
+    }
+  }
+
+  if (hasCodeCompletion)
+    result.setHasCodeCompletionAndIsError();
+
+  return makeParserResult(
+      result, BecomeStmt::createParsed(Context, becomeLoc, result.get()));
 }
 
 /// parseStmtThrow

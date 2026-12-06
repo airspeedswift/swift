@@ -2236,6 +2236,16 @@ private:
       };
     }
 
+    if (auto *BS = dyn_cast<BecomeStmt>(S)) {
+      SourceLoc ContextLoc = BS->getBecomeLoc();
+      SourceRange Range = BS->getSourceRange();
+      Expr *Result = BS->getResult();
+      return IndentContext {
+        ContextLoc,
+        Result && !OutdentChecker::hasOutdent(SM, Range, Result)
+      };
+    }
+
     if (auto *DCS = dyn_cast<DoCatchStmt>(S)) {
       if (!SM.isBeforeInBuffer(DCS->getDoLoc(), TargetLocation))
         return std::nullopt;

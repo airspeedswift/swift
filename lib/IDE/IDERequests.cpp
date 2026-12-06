@@ -604,6 +604,12 @@ private:
                               RangeKind::SingleExpression).ReturnType,
               ExitState::Positive };
           }
+          if (auto BS = dyn_cast<BecomeStmt>(cast<Stmt *>(N))) {
+            return {
+              resolveNodeType(BS->getResult(),
+                              RangeKind::SingleExpression).ReturnType,
+              ExitState::Positive };
+          }
 
           // Unbox the brace statement to find its type.
           if (auto BS = dyn_cast<BraceStmt>(cast<Stmt *>(N))) {
