@@ -3198,8 +3198,11 @@ TypeChecker::getBecomeUnsupportedContext(AnyFunctionRef fn) {
   if (fn.isAsync())
     return BecomeUnsupportedContext::Async;
   auto *AFD = fn.getAbstractFunctionDecl();
-  if (!AFD)
-    return BecomeUnsupportedContext::Closure;
+  if (!AFD) {
+    if (isa<AutoClosureExpr>(fn.getAbstractClosureExpr()))
+      return BecomeUnsupportedContext::Closure;
+    return std::nullopt;
+  }
   // A '@_transparent' function is always inlined, which would copy the tail
   // call out of tail position.
   if (AFD->getAttrs().hasAttribute<TransparentAttr>())

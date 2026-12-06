@@ -186,6 +186,17 @@ public struct Type : TypeProperties, CustomStringConvertible, NoReflectionChildr
     bridged.hasAutoreleasedResult()
   }
 
+  public enum CallingConvention: Int {
+    case `default` = 0
+    case tail = 1
+    case preserveNone = 2
+    case preserveNoneKeepX19X24 = 3
+  }
+
+  public var functionCallingConvention: CallingConvention {
+    CallingConvention(rawValue: bridged.getFunctionCallingConvention()) ?? .default
+  }
+
   /// Returns a function type with the given callee convention.
   public func getFunctionType(withCalleeConvention convention: ArgumentConvention) -> Type {
     return bridged.getFunctionTypeWithCalleeConvention(convention.bridged).type

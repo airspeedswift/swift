@@ -937,6 +937,12 @@ void SILGenFunction::emitBecomeStmt(SILLocation loc, BecomeStmt *S) {
   Expr *E = S->getResult();
   auto &ctx = getASTContext();
 
+  if (F.isAsync()) {
+    diagnose(ctx, S->getBecomeLoc(), diag::become_async_unsupported);
+    emitReturnExpr(loc, E);
+    return;
+  }
+
   // A guaranteed tail call with an indirect (address-only) result is not
   // supported yet; emit an ordinary return so that the SIL stays valid.
   if (F.getConventions().hasIndirectSILResults()) {

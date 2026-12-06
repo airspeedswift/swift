@@ -1502,10 +1502,16 @@ GROUPED_ERROR(become_signature_mismatch,GuaranteedTailCall,none,
       "takes different parameters from the caller|"
       "returns a different type from the caller|"
       "throws a different error type from the caller|"
-      "is a method call on a different instance from 'self'}0", (unsigned))
+      "is a method call on a different instance from 'self'|"
+      "has a different calling convention from the caller}0", (unsigned))
 NOTE(become_signature_mismatch_hint,none,
       "a tail call's callee must have the same parameter types, result type, "
       "generic signature and kind of function as the caller", ())
+NOTE(become_closure_convention_hint,none,
+      "mark the function and closure type '@callingConvention(tail)' to "
+      "tail-call a closure", ())
+GROUPED_ERROR(become_async_unsupported,GuaranteedTailCall,none,
+      "'become' is not supported in an 'async' function or closure", ())
 GROUPED_ERROR(become_generic_in_embedded,GuaranteedTailCall,none,
       "'become' of a generic function is not supported in Embedded Swift, "
       "where every generic function is specialized", ())

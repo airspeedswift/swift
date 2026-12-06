@@ -43,6 +43,34 @@ public func genericPong<T>(_ t: T, _ n: Int) -> Int {
   become genericPing(t, n - 1)
 }
 
+public typealias TailHandler = @callingConvention(tail) (Int, Int) -> Int
+public typealias PNHandler =
+    @callingConvention(preserveNone) @convention(thin)
+    (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) -> Int
+
+@callingConvention(tail)
+public func makeTailMultiplier(_ k: Int) -> TailHandler {
+  { n, acc in
+    if n == 0 { return acc }
+    become tailStep(n &- 1, acc &+ k)
+  }
+}
+
+@callingConvention(tail)
+public func tailStep(_ n: Int, _ acc: Int) -> Int {
+  if n == 0 { return acc }
+  become tailStep(n &- 1, acc &+ 1)
+}
+
+@callingConvention(preserveNone)
+public func pnAcrossModule(
+  _ n: Int, _ acc: Int, _ a: Int, _ b: Int, _ c: Int,
+  _ d: Int, _ e: Int, _ f: Int, _ g: Int, _ h: Int
+) -> Int {
+  if n == 0 { return acc }
+  become pnAcrossModule(n &- 1, acc &+ h, a, b, c, d, e, f, g, h)
+}
+
 //--- main.swift
 import Lib
 
@@ -56,3 +84,9 @@ import Lib
 print(ping(10_000_000))
 // CHECK-NEXT: 2
 print(genericPing("x", 10_000_000))
+// CHECK-NEXT: 1000004
+let th: TailHandler = makeTailMultiplier(5)
+print(th(1_000_000, 0))
+// CHECK-NEXT: 8000000
+let pnh: PNHandler = pnAcrossModule
+print(pnh(1_000_000, 0, 1, 2, 3, 4, 5, 6, 7, 8))

@@ -38,6 +38,7 @@ func callsClosure(_ a: Int) -> Int {
   become closure(a)
   // expected-error@-1 {{the callee is a different kind of function from the caller}}
   // expected-note@-2 {{a tail call's callee must have the same}}
+  // expected-note@-3 {{mark the function and closure type '@callingConvention(tail)'}}
 }
 
 let closureTable: [(Int, Int) -> Int] = [two]
@@ -45,6 +46,7 @@ func callsClosureTable(_ n: Int, _ acc: Int) -> Int {
   become closureTable[n == 0 ? 0 : 0](n, acc)
   // expected-error@-1 {{the callee is a different kind of function from the caller}}
   // expected-note@-2 {{a tail call's callee must have the same}}
+  // expected-note@-3 {{mark the function and closure type '@callingConvention(tail)'}}
 }
 
 // A method's 'self' parameter is passed in the callee-saved swiftself register,

@@ -70,7 +70,7 @@ func voidCallee() {}
 
 func inClosure() -> Int {
   let f: () -> Int = {
-    become callee(1) // expected-error {{'become' is not supported in a closure}}
+    become callee(1)
   }
   return f()
 }
@@ -78,19 +78,66 @@ func inClosure() -> Int {
 func inMultiStmtClosure() -> Int {
   let f: () -> Int = {
     let x = 1
-    become callee(x) // expected-error {{'become' is not supported in a closure}}
+    become callee(x)
   }
   let g = {
     let x = 1
-    become callee(x) // expected-error {{'become' is not supported in a closure}}
+    become callee(x)
   }
   let h: () -> Int = {
     let s = "not an int"
     become callee(s)
-    // expected-error@-1 {{'become' is not supported in a closure}}
-    // expected-error@-2 {{cannot convert value of type 'String' to expected argument type 'Int'}}
+    // expected-error@-1 {{cannot convert value of type 'String' to expected argument type 'Int'}}
   }
   return f() + g() + h()
+}
+
+func asyncWork() async -> Int { 0 }
+func inAsyncClosure() {
+  let _: () async -> Int = {
+    let x = await asyncWork()
+    become callee(x)
+    // expected-error@-1 {{'become' is not supported in an 'async' function}}
+  }
+}
+
+func takesAutoclosure(_ f: @autoclosure () -> Int) -> Int { f() }
+func inAutoclosure() -> Int {
+  // 'become' is a statement, so it cannot be an @autoclosure expression.
+  takesAutoclosure(callee(1))
+}
+
+// Calling-convention type mismatches are rejected at compile time.
+typealias DefaultThin = @convention(thin) (Int, Int) -> Int
+typealias TailThin = @callingConvention(tail) @convention(thin) (Int, Int) -> Int
+typealias PreserveNoneThin = @callingConvention(preserveNone) @convention(thin) (Int, Int) -> Int
+
+@callingConvention(preserveNone)
+func preserveNoneStep(_ a: Int, _ b: Int) -> Int { a &+ b }
+
+@callingConvention(tail)
+func tailStep(_ a: Int, _ b: Int) -> Int { a &+ b }
+
+func defaultStep(_ a: Int, _ b: Int) -> Int { a &+ b }
+
+func testCallingConventionConversions() {
+  let okPN: PreserveNoneThin = preserveNoneStep
+  let okTail: TailThin = tailStep
+  _ = (okPN, okTail)
+
+  let _: DefaultThin = preserveNoneStep
+  // expected-error@-1 {{cannot convert value of type '@callingConvention(preserveNone) (Int, Int) -> Int' to specified type 'DefaultThin' (aka '@convention(thin) (Int, Int) -> Int')}}
+  let _: PreserveNoneThin = defaultStep
+  // expected-error@-1 {{cannot convert value of type '(Int, Int) -> Int' to specified type 'PreserveNoneThin' (aka '@callingConvention(preserveNone) @convention(thin) (Int, Int) -> Int')}}
+  let _: DefaultThin = tailStep
+  // expected-error@-1 {{cannot convert value of type '@callingConvention(tail) (Int, Int) -> Int' to specified type 'DefaultThin' (aka '@convention(thin) (Int, Int) -> Int')}}
+  let _: PreserveNoneThin = tailStep
+  // expected-error@-1 {{cannot convert value of type '@callingConvention(tail) (Int, Int) -> Int' to specified type 'PreserveNoneThin' (aka '@callingConvention(preserveNone) @convention(thin) (Int, Int) -> Int')}}
+
+  let _: @callingConvention(preserveNone) @convention(c) (Int) -> Int
+  // expected-error@-1 {{'@callingConvention(preserveNone)' cannot be combined with '@convention(c)'}}
+  let _: @callingConvention(tail) (Int) async -> Int
+  // expected-error@-1 {{'@callingConvention(tail)' cannot be used on an 'async' function}}
 }
 
 func inIfSwitchExpr(_ cond: Bool) -> Int {

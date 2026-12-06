@@ -610,6 +610,10 @@ bool BridgedType::hasSwiftSelfParameter() const {
   auto fnType = unbridged().getAs<swift::SILFunctionType>();
   if (!fnType || !fnType->hasSelfParam())
     return false;
+  auto cc = fnType->getCallingConvention();
+  if (cc == swift::FunctionCallingConvention::PreserveNone ||
+      cc == swift::FunctionCallingConvention::PreserveNoneKeepX19X24)
+    return false;
   if (fnType->getRepresentation() == swift::SILFunctionTypeRepresentation::COMMethod)
     return true;
   swift::SILParameterInfo param = fnType->getSelfParameter();
@@ -632,6 +636,13 @@ bool BridgedType::hasAutoreleasedResult() const {
   return llvm::any_of(fnType->getResults(), [](swift::SILResultInfo res) {
     return res.getConvention() == swift::ResultConvention::Autoreleased;
   });
+}
+
+SwiftInt BridgedType::getFunctionCallingConvention() const {
+  auto fnType = unbridged().getAs<swift::SILFunctionType>();
+  if (!fnType)
+    return 0;
+  return static_cast<SwiftInt>(fnType->getCallingConvention());
 }
 
 SwiftInt BridgedType::getNumPackElements() const {

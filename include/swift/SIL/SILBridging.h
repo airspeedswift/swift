@@ -357,6 +357,7 @@ struct BridgedType {
   BRIDGED_INLINE BridgedArgumentConvention getCalleeConvention() const;
   BRIDGED_INLINE bool hasSwiftSelfParameter() const;
   BRIDGED_INLINE bool hasAutoreleasedResult() const;
+  BRIDGED_INLINE SwiftInt getFunctionCallingConvention() const;
 
   BRIDGED_INLINE SwiftInt getNumPackElements() const;
   BRIDGED_INLINE BridgedType getPackElementType(SwiftInt idx) const;

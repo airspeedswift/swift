@@ -2160,7 +2160,19 @@ private:
                    fix->getLocator() == becomeLoc;
           });
       if (!hadUnsupportedFix) {
-        if (ignoredInVoid) {
+        bool isAsyncClosure = false;
+        if (auto closure = context.getAsAbstractClosureExpr()) {
+          if (solution.hasType(closure.get())) {
+            auto closureTy = solution.simplifyType(solution.getType(closure.get()));
+            if (auto *fnTy = closureTy->getAs<AnyFunctionType>())
+              isAsyncClosure = fnTy->isAsync();
+          }
+        }
+        if (isAsyncClosure) {
+          cs.getASTContext().Diags.diagnose(
+              becomeStmt->getBecomeLoc(), diag::become_unsupported_context,
+              /*async=*/0);
+        } else if (ignoredInVoid) {
           cs.getASTContext().Diags.diagnose(
               becomeStmt->getBecomeLoc(), diag::become_result_conversion,
               resultExprType, resultType);

@@ -69,6 +69,11 @@ let becomeTailCallChecker = FunctionPass(name: "become-tail-call-checker") {
       context.diagnosticEngine.diagnose(.become_signature_mismatch, mismatch.rawValue,
                                         at: apply.location)
       context.diagnosticEngine.diagnose(.become_signature_mismatch_hint, at: apply.location)
+      if mismatch == .kindOfFunction &&
+         apply.callee.type.functionTypeRepresentation == .thick &&
+         apply.callee.type.functionCallingConvention == .default {
+        context.diagnosticEngine.diagnose(.become_closure_convention_hint, at: apply.location)
+      }
       isTailCall = false
     } else {
       isTailCall = checkAndPrepare(tailCall: apply, context)
@@ -114,10 +119,42 @@ private enum SignatureMismatch: Int {
   case resultType
   case thrownError
   case differentSelf
+  case callingConvention
+
+  private static func isNativeSwiftRepresentation(_ rep: FunctionTypeRepresentation) -> Bool {
+    switch rep {
+    case .thin, .thick, .method, .witnessMethod, .closure:
+      return true
+    default:
+      return false
+    }
+  }
 
   init?(of apply: FullApplySite, in caller: Function) {
     let calleeType = apply.callee.type
     let callerType = BridgedType.createSILType(caller.loweredFunctionType.bridged).type
+    let calleeCC = calleeType.functionCallingConvention
+    let callerCC = callerType.functionCallingConvention
+    if calleeCC != callerCC {
+      self = .callingConvention
+      return
+    }
+    if calleeType.hasAutoreleasedResult != callerType.hasAutoreleasedResult {
+      self = .resultType
+      return
+    }
+    // '@callingConvention(tail)' (swifttailcc) and '@callingConvention(preserveNone)'
+    // pass the closure context in a caller-saved register, and swifttailcc pops
+    // stack arguments in the callee, so thin functions and closures with
+    // different capture signatures can tail-call each other directly.
+    if callerCC != .default {
+      if !Self.isNativeSwiftRepresentation(calleeType.functionTypeRepresentation) ||
+         !Self.isNativeSwiftRepresentation(callerType.functionTypeRepresentation) {
+        self = .kindOfFunction
+        return
+      }
+      return nil
+    }
     if calleeType.functionTypeRepresentation != callerType.functionTypeRepresentation {
       self = .kindOfFunction
       return
@@ -126,10 +163,6 @@ private enum SignatureMismatch: Int {
     // parameters that are passed after the formal parameters.
     if calleeType.invocationGenericSignatureOfFunction != callerType.invocationGenericSignatureOfFunction {
       self = .genericSignature
-      return
-    }
-    if calleeType.hasAutoreleasedResult != callerType.hasAutoreleasedResult {
-      self = .resultType
       return
     }
     // The call's arguments, including indirect results and `self`, take the
@@ -299,15 +332,16 @@ private func checkAndPrepare(tailCall apply: FullApplySite, _ context: FunctionP
     }
   }
 
-  let builder = Builder(before: apply, context)
+  var unownedForApply: [(Operand, Value)] = []
   for borrow in plusZeroBorrows {
     if let load = borrow.loadToReplace {
       let loadBuilder = Builder(before: load, context)
       let lb = loadBuilder.createLoadBorrow(fromAddress: load.address)
-      let unowned = loadBuilder.createUncheckedOwnership(operand: lb, forwardingOwnership: .unowned)
+      let unowned = loadBuilder.createUncheckedOwnershipConversion(
+        operand: lb, resultOwnership: .unowned)
+      loadBuilder.createEndBorrow(of: lb)
       var replacement: Value = loadBuilder.createUncheckedOwnershipConversion(
         operand: unowned, resultOwnership: .guaranteed)
-      loadBuilder.createEndBorrow(of: lb)
       if let cf = borrow.owned as? ConvertFunctionInst {
         let cfBuilder = Builder(before: cf, context)
         replacement = cfBuilder.createConvertFunction(
@@ -316,13 +350,23 @@ private func checkAndPrepare(tailCall apply: FullApplySite, _ context: FunctionP
       }
       borrow.operand.set(to: replacement, context)
     } else {
-      let unowned = builder.createUncheckedOwnership(operand: borrow.owned, forwardingOwnership: .unowned)
-      let guaranteed = builder.createUncheckedOwnershipConversion(operand: unowned, resultOwnership: .guaranteed)
-      borrow.operand.set(to: guaranteed, context)
+      let defBuilder = Builder(afterDefinitionOf: borrow.owned, context)
+      let unowned = defBuilder.createUncheckedOwnershipConversion(
+        operand: borrow.owned, resultOwnership: .unowned)
+      unownedForApply.append((borrow.operand, unowned))
     }
   }
   for inst in toEraseAfterCall {
     context.erase(instruction: inst)
+  }
+  for inst in toMove {
+    inst.move(before: apply, context)
+  }
+  let applyBuilder = Builder(before: apply, context)
+  for (op, unowned) in unownedForApply {
+    let guaranteed = applyBuilder.createUncheckedOwnershipConversion(
+      operand: unowned, resultOwnership: .guaranteed)
+    op.set(to: guaranteed, context)
   }
   for borrow in plusZeroBorrows {
     if let bbi = borrow.beginBorrow, bbi.uses.isEmpty {
@@ -345,9 +389,6 @@ private func checkAndPrepare(tailCall apply: FullApplySite, _ context: FunctionP
         context.erase(instruction: load)
       }
     }
-  }
-  for inst in toMove {
-    inst.move(before: apply, context)
   }
   for inst in duplicates {
     context.erase(instruction: inst)
@@ -419,35 +460,274 @@ private func isLoadedFromImmutableStorageOutlivingCall(_ value: Value, in functi
     case let mvi as MoveValueInst:
       v = mvi.fromValue
     default:
-      guard let load = v as? LoadInst, load.loadOwnership == .copy else {
+      guard let load = v as? LoadInst else {
         return false
       }
-      return addressOutlivesCallImmutably(load.address, in: function, apply: apply)
+      if load.loadOwnership == .copy {
+        return addressOutlivesCallImmutably(load.address, loadedBy: load, in: function, apply: apply)
+      }
+      if load.loadOwnership == .take, let allocStack = load.address as? AllocStackInst {
+        return isArrayElementBorrowOutlivingCall(from: allocStack, loadedBy: load,
+                                                 in: function, apply: apply)
+      }
+      return false
     }
   }
 }
 
-private func addressOutlivesCallImmutably(_ address: Value, in function: Function,
-                                          apply: FullApplySite) -> Bool {
+private func isArraySubscriptGetter(_ fn: Function) -> Bool {
+  fn.name == "$sSayxSicig" || fn.name == "$ss15ContiguousArrayVyxSicig" ||
+    fn.hasSemanticsAttribute("array.get_element")
+}
+
+private func isSafeReadOnlyHelper(_ fn: Function) -> Bool {
+  isArraySubscriptGetter(fn) ||
+    fn.name == "$ss4SpanVsRi_zrlE11_checkIndexyySiF" ||
+    fn.name == "$ss17_assertionFailure__4file4line5flagss5NeverOs12StaticStringV_A2HSus6UInt32VtF"
+}
+
+private func isArrayElementBorrowOutlivingCall(from allocStack: AllocStackInst,
+                                               loadedBy load: LoadInst,
+                                               in function: Function,
+                                               apply: FullApplySite) -> Bool {
+  var getterApply: ApplyInst? = nil
+  var copyFromAddr: CopyAddrInst? = nil
+  for use in allocStack.uses {
+    let inst = use.instruction
+    if inst === load || inst is DeallocStackInst || inst is DebugValueInst {
+      continue
+    }
+    if let ai = inst as? ApplyInst,
+       getterApply == nil, copyFromAddr == nil,
+       use.index == ApplyOperandConventions.firstArgumentIndex,
+       let callee = ai.referencedFunction,
+       isArraySubscriptGetter(callee) {
+      getterApply = ai
+      continue
+    }
+    if let cai = inst as? CopyAddrInst,
+       getterApply == nil, copyFromAddr == nil,
+       cai.destination === allocStack, !cai.isTakeOfSource, cai.isInitializationOfDestination {
+      copyFromAddr = cai
+      continue
+    }
+    return false
+  }
+  if let cai = copyFromAddr {
+    return addressOutlivesCallImmutably(cai.source, loadedBy: cai, in: function, apply: apply)
+  }
+  guard let getter = getterApply, let arrayArg = getter.arguments.last else {
+    return false
+  }
+  return valueOutlivesCall(arrayArg, in: function, apply: apply,
+                           allowingUnmutatedClassPropertyUpTo: getter)
+}
+
+private func noClassPropertyMutationInFunction(_ function: Function,
+                                               fieldIndex: Int,
+                                               exceptAllowedApply allowedApply: FullApplySite?,
+                                               tailCall: FullApplySite) -> Bool {
+  for inst in function.instructions {
+    if inst === tailCall || inst === allowedApply {
+      continue
+    }
+    if let bai = inst as? BeginAccessInst,
+       bai.accessKind != .read {
+      if case .class(let re) = bai.address.accessBase, re.fieldIndex == fieldIndex {
+        return false
+      }
+    }
+    if let store = inst as? StoreInst {
+      if case .class(let re) = store.destination.accessBase, re.fieldIndex == fieldIndex {
+        return false
+      }
+    }
+    if let assign = inst as? AssignInst {
+      if case .class(let re) = assign.destination.accessBase, re.fieldIndex == fieldIndex {
+        return false
+      }
+    }
+    if let call = inst as? FullApplySite {
+      if let callee = call.referencedFunction, isSafeReadOnlyHelper(callee) {
+        continue
+      }
+      let allArgsTrivial = call.arguments.allSatisfy { $0.type.objectType.isTrivial(in: function) }
+      if !allArgsTrivial {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+private func noPointerMutationInFunction(_ function: Function,
+                                         exceptAllowedInst allowedInst: Instruction?,
+                                         tailCall: FullApplySite) -> Bool {
+  for inst in function.instructions {
+    if inst === tailCall || inst === allowedInst {
+      continue
+    }
+    switch inst {
+    case let bai as BeginAccessInst where bai.accessKind != .read:
+      if case .pointer = bai.address.accessBase { return false }
+    case let store as StoreInst:
+      if case .pointer = store.destination.accessBase { return false }
+    case let assign as AssignInst:
+      if case .pointer = assign.destination.accessBase { return false }
+    case let cai as CopyAddrInst:
+      if cai.isTakeOfSource {
+        if case .pointer = cai.source.accessBase { return false }
+      }
+      if case .pointer = cai.destination.accessBase { return false }
+    case let dai as DestroyAddrInst:
+      if case .pointer = dai.destroyedAddress.accessBase { return false }
+    case let call as FullApplySite:
+      if let callee = call.referencedFunction, isSafeReadOnlyHelper(callee) {
+        continue
+      }
+      return false
+    default:
+      break
+    }
+  }
+  return true
+}
+
+private func addressChainDependenciesOutliveCall(_ address: Value, in function: Function,
+                                                 apply: FullApplySite) -> Bool {
+  var cur = address
+  while true {
+    switch cur {
+    case let bai as BeginAccessInst:
+      cur = bai.address
+    case let iai as IndexAddrInst:
+      cur = iai.base
+    case let seai as StructElementAddrInst:
+      cur = seai.struct
+    case let teai as TupleElementAddrInst:
+      cur = teai.tuple
+    case let mdi as MarkDependenceInst:
+      let baseOk = mdi.base.type.isAddress
+        ? addressOutlivesCallImmutably(mdi.base, loadedBy: nil, in: function, apply: apply)
+        : valueOutlivesCall(mdi.base, in: function, apply: apply)
+      guard baseOk else { return false }
+      cur = mdi.value
+    default:
+      return true
+    }
+  }
+}
+
+private func pointerValueOutlivesCall(_ value: Value, in function: Function,
+                                      apply: FullApplySite) -> Bool {
+  var cur = value
+  while true {
+    switch cur {
+    case let sei as StructExtractInst:
+      cur = sei.struct
+    case let tei as TupleExtractInst:
+      cur = tei.tuple
+    case let uedi as UncheckedEnumDataInst:
+      cur = uedi.enum
+    case let mdi as MarkDependenceInst:
+      let baseOk = mdi.base.type.isAddress
+        ? addressOutlivesCallImmutably(mdi.base, loadedBy: nil, in: function, apply: apply)
+        : valueOutlivesCall(mdi.base, in: function, apply: apply)
+      guard baseOk else { return false }
+      cur = mdi.value
+    case let atp as AddressToPointerInst:
+      return addressOutlivesCallImmutably(atp.address, loadedBy: nil, in: function, apply: apply)
+    case let bbi as BeginBorrowInst:
+      cur = bbi.borrowedValue
+    case let arg as FunctionArgument:
+      switch arg.ownership {
+      case .guaranteed, .none:
+        return true
+      case .owned:
+        return apply.operands.contains { $0.endsLifetime && unwrapIdentity($0.value) === arg }
+      case .unowned:
+        return false
+      }
+    case let arg as Argument:
+      guard let pred = arg.parentBlock.singlePredecessor,
+            let sw = pred.terminator as? SwitchEnumInst else {
+        return false
+      }
+      cur = sw.enumOp
+    default:
+      return valueOutlivesCall(cur, in: function, apply: apply)
+    }
+  }
+}
+
+private func addressOutlivesCallImmutably(_ address: Value, loadedBy load: Instruction?,
+                                          in function: Function,
+                                          apply: FullApplySite,
+                                          allowingUnmutatedClassPropertyUpTo allowedApply: FullApplySite? = nil) -> Bool {
+  guard addressChainDependenciesOutliveCall(address, in: function, apply: apply) else {
+    return false
+  }
   switch address.accessBase {
   case .global(let g):
     return g.isLet
   case .argument(let arg):
     return arg.convention == .indirectInGuaranteed
   case .class(let refElem):
-    return refElem.fieldIsLet && valueOutlivesCall(refElem.instance, in: function, apply: apply)
+    guard valueOutlivesCall(refElem.instance, in: function, apply: apply,
+                            allowingUnmutatedClassPropertyUpTo: allowedApply) else {
+      return false
+    }
+    if refElem.fieldIsLet {
+      return true
+    }
+    // Allow reading a stored property (such as 'prog.code') of an outliving
+    // object that is also forwarded to the tail call when the caller performs
+    // no mutations or reference-taking calls before the tail call.
+    let instanceRoot = unwrapIdentity(refElem.instance)
+    let forwardedToCall = apply.arguments.contains { unwrapIdentity($0) === instanceRoot }
+    return forwardedToCall &&
+           noClassPropertyMutationInFunction(function, fieldIndex: refElem.fieldIndex,
+                                             exceptAllowedApply: allowedApply,
+                                             tailCall: apply)
   case .tail(let refTail):
     return refTail.isImmutable && valueOutlivesCall(refTail.instance, in: function, apply: apply)
+  case .pointer(let pta):
+    return pointerValueOutlivesCall(pta.pointer, in: function, apply: apply) &&
+           noPointerMutationInFunction(function, exceptAllowedInst: load, tailCall: apply)
   default:
     return false
   }
 }
 
-private func valueOutlivesCall(_ value: Value, in function: Function, apply: FullApplySite) -> Bool {
-  let v = unwrapIdentity(value)
+private func valueOutlivesCall(_ value: Value, in function: Function, apply: FullApplySite,
+                               allowingUnmutatedClassPropertyUpTo allowedApply: FullApplySite? = nil) -> Bool {
+  var cur = value
+  while true {
+    switch cur {
+    case let sei as StructExtractInst:
+      cur = sei.struct
+      continue
+    case let tei as TupleExtractInst:
+      cur = tei.tuple
+      continue
+    case let mdi as MarkDependenceInst:
+      let baseOk = mdi.base.type.isAddress
+        ? addressOutlivesCallImmutably(mdi.base, loadedBy: nil, in: function, apply: apply,
+                                       allowingUnmutatedClassPropertyUpTo: allowedApply)
+        : valueOutlivesCall(mdi.base, in: function, apply: apply,
+                            allowingUnmutatedClassPropertyUpTo: allowedApply)
+      guard baseOk else { return false }
+      cur = mdi.value
+      continue
+    default:
+      break
+    }
+    break
+  }
+  let v = unwrapIdentity(cur)
   if let arg = v as? FunctionArgument {
     switch arg.ownership {
-    case .guaranteed:
+    case .guaranteed, .none:
       return true
     case .owned:
       return apply.operands.contains { $0.endsLifetime && unwrapIdentity($0.value) === arg }
@@ -456,10 +736,12 @@ private func valueOutlivesCall(_ value: Value, in function: Function, apply: Ful
     }
   }
   if let load = v as? LoadInst, load.loadOwnership == .copy {
-    return addressOutlivesCallImmutably(load.address, in: function, apply: apply)
+    return addressOutlivesCallImmutably(load.address, loadedBy: load, in: function, apply: apply,
+                                        allowingUnmutatedClassPropertyUpTo: allowedApply)
   }
   if let loadBorrow = v as? LoadBorrowInst {
-    return addressOutlivesCallImmutably(loadBorrow.address, in: function, apply: apply)
+    return addressOutlivesCallImmutably(loadBorrow.address, loadedBy: loadBorrow, in: function, apply: apply,
+                                        allowingUnmutatedClassPropertyUpTo: allowedApply)
   }
   return false
 }

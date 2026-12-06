@@ -51,6 +51,13 @@ bool SemanticARCOptVisitor::visitUncheckedOwnershipConversionInst(
   for (auto *use : uoci->getUses()) {
     if (use->isLifetimeEnding() || !use->canAcceptKind(opKind))
       return false;
+    // An unchecked_ownership_conversion to @guaranteed only omits an end_borrow
+    // scope when its operand is @unowned, so do not replace that @unowned
+    // operand with an @owned or @guaranteed value.
+    if (auto *innerUOCI = dyn_cast<UncheckedOwnershipConversionInst>(use->getUser())) {
+      if (innerUOCI->getConversionOwnershipKind() == OwnershipKind::Guaranteed)
+        return false;
+    }
     newUses.push_back(use);
   }
 

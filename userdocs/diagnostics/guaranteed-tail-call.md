@@ -49,7 +49,7 @@ func one(_ a: Int) -> Int {
 }
 ```
 
-Calling a closure value from a function that is not a closure, or a generic function from a non-generic one, does not meet this rule, because the callee takes a context or generic metadata that the caller does not. A class reference is passed the same way whatever its class, so an override can tail call a method of its base class.
+Calling a closure value under the default Swift calling convention cannot replace the closure context register, which is callee-saved, so tail calling a thick closure requires marking both the caller and the closure type `@callingConvention(tail)` (or `@callingConvention(preserveNone)`). Under those conventions, functions and closures with matching calling conventions can tail call each other provided the callee's closure context is kept alive across the call by an outliving parameter or immutable global. Calling a generic function from a non-generic one does not meet the signature rule, because the callee takes generic metadata that the caller does not. A class reference is passed the same way whatever its class, so an override can tail call a method of its base class.
 
 A struct too large to pass in registers is passed through memory. A tail call can forward one of the caller's own parameters of such a type, but not a value the caller builds, which would live in the frame the tail call reuses.
 
@@ -57,4 +57,4 @@ In Embedded Swift, where every generic function is specialized, `become` cannot 
 
 ## Where `become` may appear
 
-`become` may appear in the body of a function or method. It is not supported in an `async` function, an initializer, a deinitializer, an accessor, a closure, or a `@_transparent` function, and not in a `defer` block. Its operand must be a call whose result is the function's result as is: a member of the result, a conversion of it, `try!` and `try?` are not allowed.
+`become` may appear in the body of a function, method, or closure. It is not supported in an `async` function or closure, an initializer, a deinitializer, an accessor, an `@autoclosure` expression, or a `@_transparent` function, and not in a `defer` block. Its operand must be a call whose result is the function's result as is: a member of the result, a conversion of it, `try!` and `try?` are not allowed.
