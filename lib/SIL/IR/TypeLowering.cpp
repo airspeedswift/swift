@@ -4683,6 +4683,7 @@ getAnyFunctionRefInterfaceType(TypeConverter &TC,
           .withLifetimeDependencies(funcType->getLifetimeDependencies())
           .withSendingResult(funcType->hasSendingResult())
           .withCoroutine(funcType->isCoroutine())
+          .withCallingConvention(funcType->getCallingConvention())
           .build();
 
   return CanAnyFunctionType::get(getCanonicalSignatureOrNull(sig.genericSig),
@@ -5687,6 +5688,9 @@ TypeConverter::checkFunctionForABIDifferences(SILModule &M,
   // function. An async function cannot be called synchronously just by adding a
   // thunk and hopefully doesn't get here.
   if (!fnTy1->isAsync() && fnTy2->isAsync())
+    return ABIDifference::NeedsThunk;
+
+  if (fnTy1->getCallingConvention() != fnTy2->getCallingConvention())
     return ABIDifference::NeedsThunk;
 
   for (unsigned i = 0, e = fnTy1->getParameters().size(); i < e; ++i) {

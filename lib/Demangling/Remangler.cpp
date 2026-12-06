@@ -2011,6 +2011,12 @@ ManglingError Remangler::mangleImplCalledAtMostOnceFunction(Node *node,
   return ManglingError::Success;
 }
 
+ManglingError Remangler::mangleImplCallingConvention(Node *node,
+                                                     unsigned depth) {
+  Buffer << 'V' << (char)node->getIndex();
+  return ManglingError::Success;
+}
+
 ManglingError Remangler::mangleImplSendingResult(Node *node, unsigned depth) {
   Buffer << 'T';
   return ManglingError::Success;
@@ -2224,6 +2230,9 @@ ManglingError Remangler::mangleImplFunctionType(Node *node, unsigned depth) {
         break;
       case Node::Kind::ImplCalledAtMostOnceFunction:
         Buffer << "Oo";
+        break;
+      case Node::Kind::ImplCallingConvention:
+        Buffer << 'V' << (char)Child->getIndex();
         break;
       case Node::Kind::ImplSendingResult:
         Buffer << 'T';
@@ -3685,6 +3694,12 @@ ManglingError Remangler::mangleAsyncAnnotation(Node *node, unsigned depth) {
 ManglingError Remangler::mangleDifferentiableFunctionType(Node *node,
                                                           unsigned depth) {
   Buffer << "Yj" << (char)node->getIndex(); // differentiability kind
+  return ManglingError::Success;
+}
+
+ManglingError Remangler::mangleCallingConventionFunctionType(Node *node,
+                                                             unsigned depth) {
+  Buffer << "Yv" << (char)node->getIndex();
   return ManglingError::Success;
 }
 

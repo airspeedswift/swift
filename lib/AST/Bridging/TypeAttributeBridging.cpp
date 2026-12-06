@@ -108,6 +108,14 @@ BridgedCallableTypeAttr_createParsed(BridgedASTContext cContext,
       CallableTypeAttr(atLoc, nameLoc, parensRange);
 }
 
+BridgedCallingConventionTypeAttr BridgedCallingConventionTypeAttr_createParsed(
+    BridgedASTContext cContext, SourceLoc atLoc, SourceLoc nameLoc,
+    SourceRange parensRange, FunctionCallingConvention convention,
+    SourceLoc conventionLoc) {
+  return new (cContext.unbridged()) CallingConventionTypeAttr(
+      atLoc, nameLoc, parensRange, convention, conventionLoc);
+}
+
 ScopeRepr BridgedScopeRepr::unbridged() const {
   switch (kind) {
   case Kind::ScopeName:

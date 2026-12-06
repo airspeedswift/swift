@@ -1114,6 +1114,11 @@ protected:
         ++firstChildIdx;
       }
 
+      if (Node->getChild(firstChildIdx)->getKind() ==
+          NodeKind::CallingConventionFunctionType) {
+        ++firstChildIdx;
+      }
+
       FunctionMetadataDifferentiabilityKind diffKind;
       if (Node->getChild(firstChildIdx)->getKind() ==
             NodeKind::DifferentiableFunctionType) {
@@ -1348,6 +1353,8 @@ protected:
         } else if (child->getKind() == NodeKind::ImplCalledAtMostOnceFunction) {
           flags = flags.withExecutionSemantics(
               ImplFunctionExecutionSemantics::AtMostOnce);
+        } else if (child->getKind() == NodeKind::ImplCallingConvention) {
+          // Calling convention is lowered in SIL/IRGen; ignore in metadata.
         } else if (child->getKind() == NodeKind::ImplParameter) {
           if (decodeImplFunctionParam(child, depth + 1, parameters))
             return MAKE_NODE_TYPE_ERROR0(child,

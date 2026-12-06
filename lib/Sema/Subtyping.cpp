@@ -531,6 +531,9 @@ checkExtInfoConversion(ConformanceCache &cache,
                        AnyFunctionType::ExtInfo lhsInfo,
                        AnyFunctionType::ExtInfo rhsInfo,
                        GenericSignature sig) {
+  if (lhsInfo.getCallingConvention() != rhsInfo.getCallingConvention())
+    return ConflictFlag::Exact;
+
   if (lhsInfo.isNoEscape() && !rhsInfo.isNoEscape())
     return ConflictFlag::FunctionNoEscape;
 
@@ -1282,6 +1285,8 @@ extInfoJoinMeetImpl(Operation op,
 
   // Concurrency is too hard to reason about here.
   if (lhsInfo.getIsolation() != rhsInfo.getIsolation())
+    return std::nullopt;
+  if (lhsInfo.getCallingConvention() != rhsInfo.getCallingConvention())
     return std::nullopt;
 
   if (op == Operation::Join) {

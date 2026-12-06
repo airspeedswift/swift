@@ -3049,6 +3049,11 @@ void CompletionLookup::getTypeAttributeKeywordCompletions(
   addTypeAttr(TypeAttrKind::Convention, "convention(thin)");
   addTypeAttr(TypeAttrKind::Isolated, "isolated(any)");
   addTypeAttr(TypeAttrKind::Callable, "callable(once)");
+  if (Ctx.LangOpts.hasFeature(Feature::BecomeStatements)) {
+    addTypeAttr(TypeAttrKind::CallingConvention, "callingConvention(tail)");
+    addTypeAttr(TypeAttrKind::CallingConvention,
+                "callingConvention(preserveNone)");
+  }
 }
 
 void CompletionLookup::collectPrecedenceGroups() {

@@ -172,5 +172,8 @@ SEMANTICS_ATTR(FIXED_STORAGE_GET_COUNT, "fixed_storage.get_count")
 
 SEMANTICS_ATTR(NO_SIL_VERIFICATION, "sil.verify_none")
 
+SEMANTICS_ATTR(PRESERVE_NONE, "experimental.preserve_none")
+SEMANTICS_ATTR(PRESERVE_NONE_KEEP_X19_X24, "experimental.preserve_none.keep_x19_x24")
+
 #undef SEMANTICS_ATTR
 

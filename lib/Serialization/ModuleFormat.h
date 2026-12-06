@@ -57,7 +57,7 @@ const uint16_t SWIFTMODULE_VERSION_MAJOR = 0;
 /// describe what change you made. The content of this comment isn't important;
 /// it just ensures a conflict if two people change the module format.
 /// Don't worry about adhering to the 80-column limit for this line.
-const uint16_t SWIFTMODULE_VERSION_MINOR = 1054; // SIL apply options widened to 3 bits for [musttail]
+const uint16_t SWIFTMODULE_VERSION_MINOR = 1055; // FunctionTypeCallingConventionField added
 
 /// A standard hash seed used for all string hashes in a serialized module.
 ///
@@ -289,6 +289,14 @@ enum class FunctionTypeExecutionSemantics : uint8_t {
   Once,
 };
 using FunctionTypeExecutionSemanticsField = BCFixed<2>;
+
+enum class FunctionTypeCallingConvention : uint8_t {
+  Default = 0,
+  Tail = 1,
+  PreserveNone = 2,
+  PreserveNoneKeepX19X24 = 3,
+};
+using FunctionTypeCallingConventionField = BCFixed<2>;
 
 // These IDs must \em not be renumbered or reordered without incrementing the
 // module version.
@@ -1424,6 +1432,7 @@ namespace decls_block {
     FunctionTypeIsolationField,      // isolation
     BCFixed<1>,                      // has sending result
     FunctionTypeExecutionSemanticsField, // execution semantics
+    FunctionTypeCallingConventionField,  // calling convention
     BCFixed<1>                       // coroutine?
     // trailed by parameters
     // Optionally lifetime dependence info
@@ -1534,6 +1543,7 @@ namespace decls_block {
     FunctionTypeIsolationField,      // isolation
     BCFixed<1>,                      // has sending result,
     FunctionTypeExecutionSemanticsField, // execution semantics
+    FunctionTypeCallingConventionField,  // calling convention
     BCFixed<1>,                      // coroutine?
     GenericSignatureIDField          // generic signature
 
@@ -1552,6 +1562,7 @@ namespace decls_block {
     BCFixed<1>,                         // noescape?
     BCFixed<1>,                         // unimplementable?
     FunctionTypeExecutionSemanticsField, // execution semantics
+    FunctionTypeCallingConventionField,  // calling convention
     SILFunctionTypeIsolationField,      // isolation
     DifferentiabilityKindField,         // differentiability kind
     BCFixed<1>,                         // error result?
@@ -2660,6 +2671,12 @@ namespace decls_block {
     TypeEraser_DECL_ATTR,
     BCFixed<1>, // implicit flag
     TypeIDField // type eraser type
+  >;
+
+  using CallingConventionDeclAttrLayout = BCRecordLayout<
+    CallingConvention_DECL_ATTR,
+    BCFixed<1>,                         // implicit flag
+    FunctionTypeCallingConventionField  // FunctionCallingConvention
   >;
 
   using CustomDeclAttrLayout = BCRecordLayout<

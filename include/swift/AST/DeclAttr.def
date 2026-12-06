@@ -976,7 +976,13 @@ DECL_ATTR(_tailAllocated, TailAllocated,
   184)
 DECL_ATTR_FEATURE_REQUIREMENT(TailAllocated, TailAllocatedAttribute)
 
-LAST_DECL_ATTR(TailAllocated)
+DECL_ATTR(callingConvention, CallingConvention,
+  OnFunc,
+  ABIBreakingToAdd | ABIBreakingToRemove | APIBreakingToAdd | APIBreakingToRemove | UnconstrainedInABIAttr,
+  185)
+DECL_ATTR_FEATURE_REQUIREMENT(CallingConvention, BecomeStatements)
+
+LAST_DECL_ATTR(CallingConvention)
 
 #undef DECL_ATTR_ALIAS
 #undef CONTEXTUAL_DECL_ATTR_ALIAS

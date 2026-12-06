@@ -3610,6 +3610,7 @@ static bool isFunctionAttribute(const TypeAttribute *attr) {
       TypeAttrKind::Isolated,
       TypeAttrKind::Once,
       TypeAttrKind::Callable,
+      TypeAttrKind::CallingConvention,
       TypeAttrKind::ScopeParams,
   };
   return llvm::any_of(FunctionAttrs,
@@ -5016,6 +5017,34 @@ NeverNullType TypeResolver::resolveASTFunctionType(
       diffKind, /*clangFunctionType*/ nullptr, isolation,
       /*LifetimeDependenceInfo*/ {}, hasSendingResult, executionSemantics);
 
+  if (auto *ccAttr = claim<CallingConventionTypeAttr>(attrs)) {
+    auto cc = ccAttr->getConvention();
+    auto spelling = getFunctionCallingConventionAttrSpelling(cc);
+    if (!ctx.LangOpts.hasFeature(Feature::BecomeStatements)) {
+      diagnoseInvalid(repr, ccAttr->getAttrLoc(),
+                      diag::requires_experimental_feature, spelling, false,
+                      Feature::BecomeStatements.getName());
+    } else if (representation != FunctionTypeRepresentation::Swift &&
+               representation != FunctionTypeRepresentation::Thin) {
+      assert(conventionAttr);
+      diagnoseInvalid(repr, ccAttr->getAtLoc(),
+                      diag::calling_convention_attr_bad_convention, spelling,
+                      conventionAttr->getConventionName());
+    } else if (repr->isAsync()) {
+      diagnoseInvalid(repr, ccAttr->getAtLoc(),
+                      diag::calling_convention_attr_async, spelling);
+    } else if ((cc == FunctionCallingConvention::PreserveNone ||
+                cc == FunctionCallingConvention::PreserveNoneKeepX19X24) &&
+               !ctx.LangOpts.Target.isAArch64() &&
+               !ctx.LangOpts.Target.isX86_64()) {
+      diagnoseInvalid(repr, ccAttr->getAtLoc(),
+                      diag::calling_convention_attr_unsupported_target,
+                      spelling, ctx.LangOpts.Target.getArchName());
+    } else if (!repr->isInvalid()) {
+      extInfoBuilder = extInfoBuilder.withCallingConvention(cc);
+    }
+  }
+
   const clang::Type *clangFnType = parsedClangFunctionType;
   if (shouldStoreClangType(representation) && !clangFnType)
     clangFnType =
@@ -5297,6 +5326,10 @@ NeverNullType TypeResolver::resolveSILFunctionType(FunctionTypeRepr *repr,
       representation, pseudogeneric, noescape, sendable, async, unimplementable,
       executionSemantics, isolation, diffKind, clangFnType,
       /*LifetimeDependenceInfo*/ {});
+  if (auto *ccAttr = claim<CallingConventionTypeAttr>(attrs)) {
+    extInfoBuilder =
+        extInfoBuilder.withCallingConvention(ccAttr->getConvention());
+  }
 
   // Resolve parameter and result types using the function's generic
   // environment.

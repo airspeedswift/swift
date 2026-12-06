@@ -99,6 +99,9 @@ extension ASTGenVisitor {
       case .Callable:
         return (self.generateCallableTypeAttr(attribute: node)?.asTypeAttribute)
           .map(BridgedTypeOrCustomAttr.typeAttr(_:))
+      case .CallingConvention:
+        return (self.generateCallingConventionTypeAttr(attribute: node)?.asTypeAttribute)
+          .map(BridgedTypeOrCustomAttr.typeAttr(_:))
 
       case .Scoped:
         return (self.generateScopedTypeAttr(attribute: node)?.asTypeAttribute)
@@ -318,6 +321,22 @@ extension ASTGenVisitor {
       atLoc: self.generateSourceLoc(node.atSign),
       nameLoc: self.generateSourceLoc(node.attributeName),
       parensRange: self.generateAttrParensRange(attribute: node)
+    )
+  }
+
+  func generateCallingConventionTypeAttr(
+    attribute node: AttributeSyntax
+  ) -> BridgedCallingConventionTypeAttr? {
+    guard let (cc, ccLoc) = self.generateCallingConventionAttrArgument(attribute: node) else {
+      return nil
+    }
+    return .createParsed(
+      self.ctx,
+      atLoc: self.generateSourceLoc(node.atSign),
+      nameLoc: self.generateSourceLoc(node.attributeName),
+      parensRange: self.generateAttrParensRange(attribute: node),
+      convention: cc,
+      conventionLoc: ccLoc
     )
   }
 

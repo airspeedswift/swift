@@ -404,6 +404,7 @@ bool NodePrinter::isSimpleType(NodePointer Node) {
   case Node::Kind::ImplNonisolatedNonsendingIsolation:
   case Node::Kind::ImplCalledOnceFunction:
   case Node::Kind::ImplCalledAtMostOnceFunction:
+  case Node::Kind::ImplCallingConvention:
   case Node::Kind::ImplSendingResult:
   case Node::Kind::ImplConvention:
   case Node::Kind::ImplParameterResultDifferentiability:
@@ -555,6 +556,7 @@ bool NodePrinter::isSimpleType(NodePointer Node) {
     case Node::Kind::GlobalActorFunctionType:
     case Node::Kind::IsolatedAnyFunctionType:
     case Node::Kind::NonIsolatedCallerFunctionType:
+    case Node::Kind::CallingConventionFunctionType:
     case Node::Kind::SendingResultFunctionType:
     case Node::Kind::AsyncAnnotation:
     case Node::Kind::ThrowsAnnotation:
@@ -922,6 +924,12 @@ void NodePrinter::printFunctionType(NodePointer LabelList, NodePointer node,
 
   if (node->getChild(startIndex)->getKind() ==
       Node::Kind::GlobalActorFunctionType) {
+    print(node->getChild(startIndex), depth + 1);
+    ++startIndex;
+  }
+
+  if (node->getChild(startIndex)->getKind() ==
+      Node::Kind::CallingConventionFunctionType) {
     print(node->getChild(startIndex), depth + 1);
     ++startIndex;
   }
@@ -2992,6 +3000,14 @@ NodePointer NodePrinter::print(NodePointer Node, unsigned depth,
   case Node::Kind::ImplCalledAtMostOnceFunction:
     Printer << "@callable(once)";
     return nullptr;
+  case Node::Kind::ImplCallingConvention:
+    switch ((char)Node->getIndex()) {
+    case 't': Printer << "@callingConvention(tail)"; break;
+    case 'p': Printer << "@callingConvention(preserveNone)"; break;
+    case 'k': Printer << "@callingConvention(preserveNoneKeepX19X24)"; break;
+    default: break;
+    }
+    return nullptr;
   case Node::Kind::ImplCoroutineKind:
     // Skip if text is empty.
     if (Node->getText().empty())
@@ -3226,6 +3242,14 @@ NodePointer NodePrinter::print(NodePointer Node, unsigned depth,
 
   case Node::Kind::ConcurrentFunctionType:
     Printer << "@Sendable ";
+    return nullptr;
+  case Node::Kind::CallingConventionFunctionType:
+    switch ((char)Node->getIndex()) {
+    case 't': Printer << "@callingConvention(tail) "; break;
+    case 'p': Printer << "@callingConvention(preserveNone) "; break;
+    case 'k': Printer << "@callingConvention(preserveNoneKeepX19X24) "; break;
+    default: break;
+    }
     return nullptr;
   case Node::Kind::DifferentiableFunctionType: {
     Printer << "@differentiable";

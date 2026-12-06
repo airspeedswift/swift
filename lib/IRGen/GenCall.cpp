@@ -2008,6 +2008,12 @@ bool SignatureExpansion::hasInteriorMutability(SILType paramSILType) {
       .definitelyIsOrContainsRawLayout();
 }
 
+static bool usesPreserveNone(CanSILFunctionType fnType) {
+  auto cc = fnType->getCallingConvention();
+  return cc == FunctionCallingConvention::PreserveNone ||
+         cc == FunctionCallingConvention::PreserveNoneKeepX19X24;
+}
+
 /// Does the given function type have a self parameter that should be
 /// given the special treatment for self parameters?
 ///
@@ -2182,7 +2188,7 @@ void SignatureExpansion::expandParameters(
   if (hasSelfContext) {
     auto curLength = ParamIRTypes.size(); (void) curLength;
 
-    if (claimSelf())
+    if (claimSelf() && !usesPreserveNone(FnType))
       IGM.addSwiftSelfAttributes(Attrs, curLength);
     expand(FnType->getSelfParameterIndex());
     if (recordedABIDetails)
@@ -2219,7 +2225,7 @@ void SignatureExpansion::expandParameters(
       llvm_unreachable("bad representation kind");
     };
     if (needsContext()) {
-      if (claimSelf())
+      if (claimSelf() && !usesPreserveNone(FnType))
         IGM.addSwiftSelfAttributes(Attrs, ParamIRTypes.size());
       ParamIRTypes.push_back(IGM.RefCountedPtrTy);
       if (recordedABIDetails)
@@ -2231,7 +2237,7 @@ void SignatureExpansion::expandParameters(
   // formal error type; LLVM will magically turn this into a non-pointer
   // if we set the right attribute.
   if (FnType->hasErrorResult()) {
-    if (claimError())
+    if (claimError() && !usesPreserveNone(FnType))
       IGM.addSwiftErrorAttributes(Attrs, ParamIRTypes.size());
     addOpaquePointerParameter();
     if (recordedABIDetails)
@@ -2592,6 +2598,17 @@ Signature SignatureExpansion::getSignature() {
   auto callingConv =
       expandCallingConv(IGM, FnType->getRepresentation(), FnType->isAsync(),
                         FnType->isCalleeAllocatedCoroutine());
+  switch (FnType->getCallingConvention()) {
+  case FunctionCallingConvention::Default:
+    break;
+  case FunctionCallingConvention::Tail:
+    callingConv = llvm::CallingConv::SwiftTail;
+    break;
+  case FunctionCallingConvention::PreserveNone:
+  case FunctionCallingConvention::PreserveNoneKeepX19X24:
+    callingConv = llvm::CallingConv::PreserveNone;
+    break;
+  }
   if (getNonDefaultClangCallingConvention(IGM, FnType))
     callingConv = static_cast<llvm::CallingConv::ID>(
         ForeignInfo.ClangInfo->getEffectiveCallingConvention());
@@ -3038,8 +3055,9 @@ public:
       addParamAttribute(LastArgWritten, llvm::Attribute::getWithCaptureInfo(
                                             IGF.IGM.getLLVMContext(),
                                             llvm::CaptureInfo::none()));
-      IGF.IGM.addSwiftErrorAttributes(CurCallee.getMutableAttributes(),
-                                      LastArgWritten);
+      if (!usesPreserveNone(CurCallee.getOrigFunctionType()))
+        IGF.IGM.addSwiftErrorAttributes(CurCallee.getMutableAttributes(),
+                                        LastArgWritten);
 
       // Fill in the context pointer if necessary.
       if (!contextPtr) {
@@ -3055,8 +3073,9 @@ public:
     if (contextPtr) {
       assert(LastArgWritten > 0);
       Args[--LastArgWritten] = contextPtr;
-      IGF.IGM.addSwiftSelfAttributes(CurCallee.getMutableAttributes(),
-                                     LastArgWritten);
+      if (!usesPreserveNone(CurCallee.getOrigFunctionType()))
+        IGF.IGM.addSwiftSelfAttributes(CurCallee.getMutableAttributes(),
+                                       LastArgWritten);
     }
   }
   void setArgs(Explosion &original, bool isOutlined,

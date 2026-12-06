@@ -443,6 +443,43 @@ void CallableTypeAttr::printImpl(ASTPrinter &printer,
   printer.printStructurePost(PrintStructureKind::BuiltinAttribute);
 }
 
+const char *
+swift::getFunctionCallingConventionName(FunctionCallingConvention cc) {
+  switch (cc) {
+  case FunctionCallingConvention::Default:
+    return "default";
+  case FunctionCallingConvention::Tail:
+    return "tail";
+  case FunctionCallingConvention::PreserveNone:
+    return "preserveNone";
+  case FunctionCallingConvention::PreserveNoneKeepX19X24:
+    return "preserveNoneKeepX19X24";
+  }
+  llvm_unreachable("bad FunctionCallingConvention");
+}
+
+const char *
+swift::getFunctionCallingConventionAttrSpelling(FunctionCallingConvention cc) {
+  switch (cc) {
+  case FunctionCallingConvention::Default:
+    return "@callingConvention(default)";
+  case FunctionCallingConvention::Tail:
+    return "@callingConvention(tail)";
+  case FunctionCallingConvention::PreserveNone:
+    return "@callingConvention(preserveNone)";
+  case FunctionCallingConvention::PreserveNoneKeepX19X24:
+    return "@callingConvention(preserveNoneKeepX19X24)";
+  }
+  llvm_unreachable("bad FunctionCallingConvention");
+}
+
+void CallingConventionTypeAttr::printImpl(ASTPrinter &printer,
+                                          const PrintOptions &options) const {
+  printer.callPrintStructurePre(PrintStructureKind::BuiltinAttribute);
+  printer.printAttrName(getFunctionCallingConventionAttrSpelling(Convention));
+  printer.printStructurePost(PrintStructureKind::BuiltinAttribute);
+}
+
 /// Given a name like "inline", return the decl attribute ID that corresponds
 /// to it.  Note that this is a many-to-one mapping, and that the identifier
 /// passed in may only be the first portion of the attribute (e.g. in the case
@@ -2105,6 +2142,11 @@ bool DeclAttribute::printImpl(ASTPrinter &Printer, const PrintOptions &Options,
         getExecutionSemanticsAttrSpelling(ExecutionSemantics::AtMostOnce));
     break;
 
+  case DeclAttrKind::CallingConvention:
+    Printer.printAttrName(getFunctionCallingConventionAttrSpelling(
+        cast<CallingConventionAttr>(this)->getConvention()));
+    break;
+
 #define SIMPLE_DECL_ATTR(X, CLASS, ...) case DeclAttrKind::CLASS:
 #include "swift/AST/DeclAttr.def"
     llvm_unreachable("handled above");
@@ -2377,6 +2419,8 @@ StringRef DeclAttribute::getAttrName() const {
     return "_target";
   case DeclAttrKind::TailAllocated:
     return "_tailAllocated";
+  case DeclAttrKind::CallingConvention:
+    return "callingConvention";
   case DeclAttrKind::ScopeParams:
     return "_scopeParams";
   }

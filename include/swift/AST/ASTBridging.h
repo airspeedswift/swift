@@ -1481,6 +1481,12 @@ BridgedCallableAttr BridgedCallableAttr_createParsed(BridgedASTContext cContext,
                                                      swift::SourceLoc atLoc,
                                                      swift::SourceRange range);
 
+SWIFT_NAME("BridgedCallingConventionAttr.createParsed(_:atLoc:range:convention:conventionLoc:)")
+BridgedCallingConventionAttr BridgedCallingConventionAttr_createParsed(
+    BridgedASTContext cContext, swift::SourceLoc atLoc,
+    swift::SourceRange range, swift::FunctionCallingConvention convention,
+    swift::SourceLoc conventionLoc);
+
 //===----------------------------------------------------------------------===//
 // MARK: Decls
 //===----------------------------------------------------------------------===//
@@ -2782,6 +2788,13 @@ SWIFT_NAME("BridgedCallableTypeAttr.createParsed(_:atLoc:nameLoc:parensRange:)")
 BridgedCallableTypeAttr BridgedCallableTypeAttr_createParsed(
     BridgedASTContext cContext, swift::SourceLoc atLoc,
     swift::SourceLoc nameLoc, swift::SourceRange parensRange);
+
+SWIFT_NAME("BridgedCallingConventionTypeAttr.createParsed(_:atLoc:nameLoc:parensRange:convention:conventionLoc:)")
+BridgedCallingConventionTypeAttr BridgedCallingConventionTypeAttr_createParsed(
+    BridgedASTContext cContext, swift::SourceLoc atLoc,
+    swift::SourceLoc nameLoc, swift::SourceRange parensRange,
+    swift::FunctionCallingConvention convention,
+    swift::SourceLoc conventionLoc);
 
 class BridgedScopeRepr {
   enum class Kind { ScopeName, AccessedValue, Self, AccessedSelf, Immortal } kind;

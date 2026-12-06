@@ -2369,6 +2369,23 @@ void ASTMangler::appendImplFunctionType(SILFunctionType *fn,
       OpArgs.push_back('o');
   }
 
+  switch (fn->getCallingConvention()) {
+  case FunctionCallingConvention::Default:
+    break;
+  case FunctionCallingConvention::Tail:
+    OpArgs.push_back('V');
+    OpArgs.push_back('t');
+    break;
+  case FunctionCallingConvention::PreserveNone:
+    OpArgs.push_back('V');
+    OpArgs.push_back('p');
+    break;
+  case FunctionCallingConvention::PreserveNoneKeepX19X24:
+    OpArgs.push_back('V');
+    OpArgs.push_back('k');
+    break;
+  }
+
   // Differentiability kind.
   auto diffKind = fn->getExtInfo().getDifferentiabilityKind();
   if (diffKind != DifferentiabilityKind::NonDifferentiable) {
@@ -3479,6 +3496,20 @@ void ASTMangler::appendFunctionSignature(AnyFunctionType *fn,
     break;
   case DifferentiabilityKind::Linear:
     appendOperator("Yjl");
+    break;
+  }
+
+  switch (fn->getCallingConvention()) {
+  case FunctionCallingConvention::Default:
+    break;
+  case FunctionCallingConvention::Tail:
+    appendOperator("Yvt");
+    break;
+  case FunctionCallingConvention::PreserveNone:
+    appendOperator("Yvp");
+    break;
+  case FunctionCallingConvention::PreserveNoneKeepX19X24:
+    appendOperator("Yvk");
     break;
   }
 

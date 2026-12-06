@@ -664,7 +664,9 @@ class ASTExtInfoBuilder {
     ExecutionSemanticsMaskOffset = 16,
     ExecutionSemanticsMask = 0x3 << ExecutionSemanticsMaskOffset,
     CoroutineMask = 1 << 18,
-    NumMaskBits = 19
+    CallingConventionMaskOffset = 19,
+    CallingConventionMask = 0x3 << CallingConventionMaskOffset,
+    NumMaskBits = 21
   };
 
   static_assert(FunctionTypeIsolation::Mask == 0x7, "update mask manually");
@@ -775,6 +777,15 @@ public:
   constexpr std::optional<ExecutionSemantics> getExecutionSemantics() const {
     return decodeExecutionSemantics((bits & ExecutionSemanticsMask) >>
                                     ExecutionSemanticsMaskOffset);
+  }
+
+  constexpr FunctionCallingConvention getCallingConvention() const {
+    return FunctionCallingConvention((bits & CallingConventionMask) >>
+                                     CallingConventionMaskOffset);
+  }
+
+  constexpr bool hasExplicitCallingConvention() const {
+    return getCallingConvention() != FunctionCallingConvention::Default;
   }
 
   /// Returns true if values of this function type can be called at most once.
@@ -967,6 +978,16 @@ public:
   ASTExtInfoBuilder withCoroutine(bool coroutine = true) const {
     return ASTExtInfoBuilder(
         coroutine ? (bits | CoroutineMask) : (bits & ~CoroutineMask),
+        clangTypeInfo, globalActor, thrownError, typeDependencies,
+        lifetimeDependencies, scopeSignature);
+  }
+
+  [[nodiscard]]
+  ASTExtInfoBuilder
+  withCallingConvention(FunctionCallingConvention cc) const {
+    return ASTExtInfoBuilder(
+        (bits & ~CallingConventionMask) |
+            ((unsigned)cc << CallingConventionMaskOffset),
         clangTypeInfo, globalActor, thrownError, typeDependencies,
         lifetimeDependencies, scopeSignature);
   }
@@ -1175,6 +1196,14 @@ public:
     return builder.getExecutionSemantics();
   }
 
+  constexpr FunctionCallingConvention getCallingConvention() const {
+    return builder.getCallingConvention();
+  }
+
+  constexpr bool hasExplicitCallingConvention() const {
+    return builder.hasExplicitCallingConvention();
+  }
+
   /// Returns true if values of this function type can be called at most once.
   /// This is true for function types that may either be called exactly once or
   /// at most once.
@@ -1296,6 +1325,11 @@ public:
     return builder.withExecutionSemantics(executionSemantics).build();
   }
 
+  [[nodiscard]] ASTExtInfo withCallingConvention(
+      FunctionCallingConvention cc) const {
+    return builder.withCallingConvention(cc).build();
+  }
+
   [[nodiscard]] ASTExtInfo
   withScopeSignature(ScopeSignature scopeSignature) const {
     return builder.withScopeSignature(scopeSignature).build();
@@ -1375,7 +1409,9 @@ class SILExtInfoBuilder {
     NonisolatedNonsendingIsolationMask = 1 << 14,
     ExecutionSemanticsMaskOffset = 15,
     ExecutionSemanticsMask = 0x3 << ExecutionSemanticsMaskOffset,
-    NumMaskBits = 17
+    CallingConventionMaskOffset = 17,
+    CallingConventionMask = 0x3 << CallingConventionMaskOffset,
+    NumMaskBits = 19
   };
 
   unsigned bits; // Naturally sized for speed.
@@ -1397,13 +1433,16 @@ class SILExtInfoBuilder {
                            bool isUnimplementable,
                            std::optional<ExecutionSemantics> executionSemantics,
                            SILFunctionTypeIsolation isolation,
-                           DifferentiabilityKind diffKind) {
+                           DifferentiabilityKind diffKind,
+                           FunctionCallingConvention callingConv =
+                               FunctionCallingConvention::Default) {
     return ((unsigned)rep) | (isPseudogeneric ? PseudogenericMask : 0) |
            (isNoEscape ? NoEscapeMask : 0) | (isSendable ? SendableMask : 0) |
            (isAsync ? AsyncMask : 0) |
            (isUnimplementable ? UnimplementableMask : 0) |
            (encodeExecutionSemantics(executionSemantics)
             << ExecutionSemanticsMaskOffset) |
+           ((unsigned)callingConv << CallingConventionMaskOffset) |
            (isolation.isNonisolatedNonsending()
                 ? NonisolatedNonsendingIsolationMask
                 : 0) |
@@ -1441,7 +1480,8 @@ public:
                      info.isNoEscape(), info.isSendable(), info.isAsync(),
                      /*unimplementable*/ false, info.getExecutionSemantics(),
                      SILFunctionTypeIsolation::fromAST(info.getIsolation()),
-                     info.getDifferentiabilityKind()),
+                     info.getDifferentiabilityKind(),
+                     info.getCallingConvention()),
             info.getClangTypeInfo(), info.getLifetimeDependencies()) {}
 
   void checkInvariants() const;
@@ -1641,6 +1681,22 @@ public:
                              clangTypeInfo, lifetimeDependencies);
   }
 
+  constexpr FunctionCallingConvention getCallingConvention() const {
+    return FunctionCallingConvention((bits & CallingConventionMask) >>
+                                     CallingConventionMaskOffset);
+  }
+
+  constexpr bool hasExplicitCallingConvention() const {
+    return getCallingConvention() != FunctionCallingConvention::Default;
+  }
+
+  [[nodiscard]] SILExtInfoBuilder
+  withCallingConvention(FunctionCallingConvention cc) const {
+    return SILExtInfoBuilder((bits & ~CallingConventionMask) |
+                                 ((unsigned)cc << CallingConventionMaskOffset),
+                             clangTypeInfo, lifetimeDependencies);
+  }
+
   [[nodiscard]]
   SILExtInfoBuilder withErasedIsolation(bool erased = true) const {
     return SILExtInfoBuilder(erased ? (bits | ErasedIsolationMask)
@@ -1774,6 +1830,18 @@ public:
 
   constexpr bool isUnimplementable() const {
     return builder.isUnimplementable();
+  }
+
+  constexpr FunctionCallingConvention getCallingConvention() const {
+    return builder.getCallingConvention();
+  }
+
+  constexpr bool hasExplicitCallingConvention() const {
+    return builder.hasExplicitCallingConvention();
+  }
+
+  SILExtInfo withCallingConvention(FunctionCallingConvention cc) const {
+    return builder.withCallingConvention(cc).build();
   }
 
   constexpr std::optional<ExecutionSemantics> getExecutionSemantics() const {

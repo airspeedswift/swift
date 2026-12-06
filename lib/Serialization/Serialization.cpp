@@ -3037,6 +3037,22 @@ static uint8_t getRawStableFunctionTypeExecutionSemantics(
   llvm_unreachable("bad execution semantics");
 }
 
+static uint8_t
+getRawStableFunctionTypeCallingConvention(swift::FunctionCallingConvention cc) {
+  switch (cc) {
+  case swift::FunctionCallingConvention::Default:
+    return uint8_t(serialization::FunctionTypeCallingConvention::Default);
+  case swift::FunctionCallingConvention::Tail:
+    return uint8_t(serialization::FunctionTypeCallingConvention::Tail);
+  case swift::FunctionCallingConvention::PreserveNone:
+    return uint8_t(serialization::FunctionTypeCallingConvention::PreserveNone);
+  case swift::FunctionCallingConvention::PreserveNoneKeepX19X24:
+    return uint8_t(
+        serialization::FunctionTypeCallingConvention::PreserveNoneKeepX19X24);
+  }
+  llvm_unreachable("bad calling convention");
+}
+
 #undef SIMPLE_CASE
 
 /// Returns true if the declaration of \p decl depends on \p problemContext
@@ -3570,6 +3586,15 @@ class Serializer::DeclSerializer : public DeclVisitor<DeclSerializer> {
       TypeEraserDeclAttrLayout::emitRecord(S.Out, S.ScratchRecord, abbrCode,
                                            attr->isImplicit(),
                                            S.addTypeRef(typeEraser));
+      return;
+    }
+
+    case DeclAttrKind::CallingConvention: {
+      auto abbrCode = S.DeclTypeAbbrCodes[CallingConventionDeclAttrLayout::Code];
+      auto attr = cast<CallingConventionAttr>(DA);
+      CallingConventionDeclAttrLayout::emitRecord(
+          S.Out, S.ScratchRecord, abbrCode, attr->isImplicit(),
+          getRawStableFunctionTypeCallingConvention(attr->getConvention()));
       return;
     }
 
@@ -6364,6 +6389,7 @@ public:
         isolation, fnTy->hasSendingResult(),
         getRawStableFunctionTypeExecutionSemantics(
             fnTy->getExecutionSemantics()),
+        getRawStableFunctionTypeCallingConvention(fnTy->getCallingConvention()),
         fnTy->isCoroutine());
 
     serializeFunctionTypeParams(fnTy);
@@ -6390,6 +6416,7 @@ public:
         isolation, fnTy->hasSendingResult(),
         getRawStableFunctionTypeExecutionSemantics(
             fnTy->getExecutionSemantics()),
+        getRawStableFunctionTypeCallingConvention(fnTy->getCallingConvention()),
         fnTy->isCoroutine(), S.addGenericSignatureRef(genericSig));
 
     serializeFunctionTypeParams(fnTy);
@@ -6483,6 +6510,7 @@ public:
         fnTy->isPseudogeneric(), fnTy->isNoEscape(), fnTy->isUnimplementable(),
         getRawStableFunctionTypeExecutionSemantics(
             fnTy->getExecutionSemantics()),
+        getRawStableFunctionTypeCallingConvention(fnTy->getCallingConvention()),
         fnTy->getIsolation().getKind(), stableDiffKind, fnTy->hasErrorResult(),
         fnTy->getParameters().size(), fnTy->getNumYields(),
         fnTy->getNumResults(), invocationSigID, invocationSubstMapID,

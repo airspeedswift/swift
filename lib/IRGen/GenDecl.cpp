@@ -16,6 +16,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "swift/AST/ASTContext.h"
+#include "swift/AST/SemanticAttrs.h"
 #include "swift/AST/Attr.h"
 #include "swift/AST/Decl.h"
 #include "swift/AST/DiagnosticEngine.h"
@@ -3902,6 +3903,11 @@ llvm::Function *IRGenModule::getAddrOfSILFunction(
 
   fn = createFunction(*this, link, signature, insertBefore,
                       f->getOptimizationMode(), shouldEmitStackProtector(f));
+  if (f->getLoweredFunctionType()->getCallingConvention() ==
+          FunctionCallingConvention::PreserveNoneKeepX19X24 ||
+      f->hasSemanticsAttr(semantics::PRESERVE_NONE_KEEP_X19_X24)) {
+    fn->addFnAttr("aarch64-preserve-none-keep-x19-x24");
+  }
 
   // If the function is `@used`, we'll add it to `llvm.used` in
   // `emitSILFunction` whenever we decide to emit the definition.

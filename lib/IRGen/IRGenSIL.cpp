@@ -4219,14 +4219,28 @@ static std::string mustTailMismatch(llvm::Function *caller,
     return "variadic and non-variadic";
   if (callerTy->getReturnType() != calleeTy->getReturnType())
     return "result types differ";
-  if (callerTy->getNumParams() != calleeTy->getNumParams())
-    return "the callee takes " + std::to_string(calleeTy->getNumParams()) +
-           " lowered parameters, the caller " +
-           std::to_string(callerTy->getNumParams());
-  for (unsigned i = 0, e = callerTy->getNumParams(); i != e; ++i) {
-    if (callerTy->getParamType(i) != calleeTy->getParamType(i))
-      return "lowered parameter " + std::to_string(i + 1) +
-             " has a different type";
+  auto cc = caller->getCallingConv();
+  if (cc == llvm::CallingConv::SwiftTail || cc == llvm::CallingConv::Tail)
+    return "";
+  bool preserveNoneBothSides =
+      cc == llvm::CallingConv::PreserveNone && !callerTy->isVarArg();
+  if (!preserveNoneBothSides) {
+    if (callerTy->getNumParams() != calleeTy->getNumParams())
+      return "the callee takes " + std::to_string(calleeTy->getNumParams()) +
+             " lowered parameters, the caller " +
+             std::to_string(callerTy->getNumParams());
+    for (unsigned i = 0, e = callerTy->getNumParams(); i != e; ++i) {
+      if (callerTy->getParamType(i) != calleeTy->getParamType(i))
+        return "lowered parameter " + std::to_string(i + 1) +
+               " has a different type";
+    }
+  }
+  for (unsigned i = 0,
+                e = preserveNoneBothSides
+                        ? std::min(callerTy->getNumParams(),
+                                   calleeTy->getNumParams())
+                        : callerTy->getNumParams();
+       i != e; ++i) {
     auto &ctx = caller->getContext();
     if (mustTailABIAttributes(ctx, i, caller->getAttributes()) !=
         mustTailABIAttributes(ctx, i, call->getAttributes()))

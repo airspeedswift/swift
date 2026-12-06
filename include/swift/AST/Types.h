@@ -222,8 +222,8 @@ class alignas(1 << TypeAlignInBits) TypeBase
   }
 
 protected:
-  enum { NumAFTExtInfoBits = 19 };
-  enum { NumSILExtInfoBits = 17 };
+  enum { NumAFTExtInfoBits = 21 };
+  enum { NumSILExtInfoBits = 19 };
 
   // clang-format off
   union { uint64_t OpaqueBits;
@@ -3935,6 +3935,13 @@ public:
 
   std::optional<ExecutionSemantics> getExecutionSemantics() const;
 
+  FunctionCallingConvention getCallingConvention() const {
+    return getExtInfo().getCallingConvention();
+  }
+  bool hasExplicitCallingConvention() const {
+    return getExtInfo().hasExplicitCallingConvention();
+  }
+
   /// Returns true if values of this function type can be called at most once.
   /// This is true for function types that may either be called exactly once or
   /// at most once.
@@ -5514,6 +5521,12 @@ public:
   bool isAsync() const { return getExtInfo().isAsync(); }
   std::optional<ExecutionSemantics> getExecutionSemantics() const {
     return getExtInfo().getExecutionSemantics();
+  }
+  FunctionCallingConvention getCallingConvention() const {
+    return getExtInfo().getCallingConvention();
+  }
+  bool hasExplicitCallingConvention() const {
+    return getExtInfo().hasExplicitCallingConvention();
   }
 
   /// Returns true if values of this function type can be called at most once.

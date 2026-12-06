@@ -54,6 +54,7 @@ std::optional<Feature> Feature::getExperimentalFeature(llvm::StringRef name) {
 #define EXPERIMENTAL_FEATURE(FeatureName, AvailableInProd)                     \
   .Case(#FeatureName, Feature::FeatureName)
 #include "swift/Basic/Features.def"
+      .Case("Become", Feature::BecomeStatements)
       .Default(std::nullopt);
 }
 

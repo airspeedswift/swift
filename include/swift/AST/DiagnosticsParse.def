@@ -1879,6 +1879,14 @@ ERROR(attr_callable_expected_rparen,none,
 ERROR(attr_callable_expected_once,none,
       "expected 'once' in '@callable' attribute", ())
 
+// callingConvention
+ERROR(attr_calling_convention_expected_name,none,
+      "expected calling convention name ('tail' or 'preserveNone') in '@callingConvention' attribute", ())
+ERROR(attr_calling_convention_unknown,none,
+      "unknown calling convention '%0' in '@callingConvention' attribute; expected 'tail' or 'preserveNone'", (StringRef))
+ERROR(attr_calling_convention_expected_rparen,none,
+      "expected ')' in '@callingConvention' attribute", ())
+
 // SIL autodiff
 ERROR(sil_autodiff_expected_lsquare,PointsToFirstBadToken,
       "expected '[' to start the %0", (StringRef))

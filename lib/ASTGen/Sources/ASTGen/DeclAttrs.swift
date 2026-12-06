@@ -228,6 +228,8 @@ extension ASTGenVisitor {
         return handle(self.generateSimpleDeclAttr(attribute: node, kind: .Once))
       case .Callable:
         return handle(self.generateCallableAttr(attribute: node)?.asDeclAttribute)
+      case .CallingConvention:
+        return handle(self.generateCallingConventionAttr(attribute: node)?.asDeclAttribute)
       case .ScopeParams:
         return handle(self.generateScopeParamsAttr(attribute: node)?.asDeclAttribute)
       case .Coroutine:
@@ -2916,6 +2918,55 @@ extension ASTGenVisitor {
       return true
     }
     return isOnce ?? false
+  }
+
+  func generateCallingConventionAttr(attribute node: AttributeSyntax) -> BridgedCallingConventionAttr? {
+    guard let (cc, ccLoc) = self.generateCallingConventionAttrArgument(attribute: node) else {
+      return nil
+    }
+    return .createParsed(
+      self.ctx,
+      atLoc: self.generateSourceLoc(node.atSign),
+      range: self.generateAttrSourceRange(node),
+      convention: cc,
+      conventionLoc: ccLoc
+    )
+  }
+
+  func generateCallingConventionAttrArgument(
+    attribute node: AttributeSyntax
+  ) -> (swift.FunctionCallingConvention, SourceLoc)? {
+    guard node.arguments != nil else {
+      self.diagnose(.expectedLParenInCallingConventionAttribute(node))
+      return nil
+    }
+    return self.generateWithLabeledExprListArguments(attribute: node) { args in
+      guard let arg = args.first else {
+        self.diagnose(.expectedNameInCallingConventionAttribute(node))
+        return nil
+      }
+      guard arg.label == nil,
+        let declRef = arg.expression.as(DeclReferenceExprSyntax.self),
+        declRef.argumentNames == nil, declRef.moduleSelector == nil
+      else {
+        self.diagnose(.expectedNameInCallingConventionAttribute(arg))
+        return nil
+      }
+      args = args.dropFirst()
+      let loc = self.generateSourceLoc(declRef.baseName)
+      let name = String(syntaxText: declRef.baseName.rawText)
+      switch name {
+      case "tail":
+        return (.tail, loc)
+      case "preserveNone", "preserve_none":
+        return (.preserveNone, loc)
+      case "preserveNoneKeepX19X24", "preserve_none_keep_x19_x24":
+        return (.preserveNoneKeepX19X24, loc)
+      default:
+        self.diagnose(.unknownCallingConventionAttribute(declRef, name: name))
+        return nil
+      }
+    }
   }
 
 

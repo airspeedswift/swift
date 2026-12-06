@@ -1104,6 +1104,8 @@ NodePointer Demangler::demangleTypeAnnotation() {
   case 'u':
     return createType(
         createWithChild(Node::Kind::Sending, popTypeAndGetChild()));
+  case 'v':
+    return demangleCallingConventionFunctionType();
   default:
     return nullptr;
   }
@@ -1776,6 +1778,9 @@ NodePointer Demangler::popFunctionType(Node::Kind kind, bool hasClangType) {
   };
   addChild(FuncType, popNode(isFunctionIsolation));
 
+  // calling-convention?
+  addChild(FuncType, popNode(Node::Kind::CallingConventionFunctionType));
+
   // differentiable?
   addChild(FuncType, popNode(Node::Kind::DifferentiableFunctionType));
 
@@ -1842,6 +1847,9 @@ NodePointer Demangler::popFunctionParamLabels(NodePointer Type) {
     ++FirstChildIdx;
   if (FuncType->getChild(FirstChildIdx)->getKind()
         == Node::Kind::NonIsolatedCallerFunctionType)
+    ++FirstChildIdx;
+  if (FuncType->getChild(FirstChildIdx)->getKind()
+        == Node::Kind::CallingConventionFunctionType)
     ++FirstChildIdx;
   if (FuncType->getChild(FirstChildIdx)->getKind()
         == Node::Kind::DifferentiableFunctionType)
@@ -2516,6 +2524,15 @@ NodePointer Demangler::demangleImplFunctionType() {
                      *this);
     else
       type->addChild(createNode(Node::Kind::ImplCalledOnceFunction), *this);
+  }
+
+  if (nextIf('V')) {
+    char cc = nextChar();
+    if (cc != 't' && cc != 'p' && cc != 'k')
+      return nullptr;
+    type->addChild(
+        createNode(Node::Kind::ImplCallingConvention, (Node::IndexType)cc),
+        *this);
   }
 
   switch ((MangledDifferentiabilityKind)peekChar()) {
@@ -3450,6 +3467,19 @@ NodePointer Demangler::demangleDifferentiableFunctionType() {
   }
   return createNode(
       Node::Kind::DifferentiableFunctionType, (Node::IndexType)kind);
+}
+
+NodePointer Demangler::demangleCallingConventionFunctionType() {
+  char cc = nextChar();
+  switch (cc) {
+  case 't':
+  case 'p':
+  case 'k':
+    return createNode(Node::Kind::CallingConventionFunctionType,
+                      (Node::IndexType)cc);
+  default:
+    return nullptr;
+  }
 }
 
 std::string Demangler::demangleBridgedMethodParams() {

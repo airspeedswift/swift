@@ -1855,6 +1855,11 @@ ManglingError Remangler::mangleImplCalledAtMostOnceFunction(Node *node,
   return ManglingError::Success;
 }
 
+ManglingError Remangler::mangleImplCallingConvention(Node *node,
+                                                     unsigned depth) {
+  return ManglingError::Success;
+}
+
 ManglingError Remangler::mangleImplSendingResult(Node *node, unsigned depth) {
   // The old mangler does not encode sending result
   return ManglingError::Success;
@@ -3236,5 +3241,10 @@ ManglingError Remangler::mangleCalledOnceFunctionType(Node *node,
 
 ManglingError Remangler::mangleCalledAtMostOnceFunctionType(Node *node,
                                                             unsigned depth) {
+  return MANGLING_ERROR(ManglingError::UnsupportedNodeKind, node);
+}
+
+ManglingError Remangler::mangleCallingConventionFunctionType(Node *node,
+                                                             unsigned depth) {
   return MANGLING_ERROR(ManglingError::UnsupportedNodeKind, node);
 }

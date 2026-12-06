@@ -907,3 +907,10 @@ BridgedCallableAttr BridgedCallableAttr_createParsed(BridgedASTContext cContext,
                                                      SourceRange range) {
   return new (cContext.unbridged()) CallableAttr(atLoc, range);
 }
+
+BridgedCallingConventionAttr BridgedCallingConventionAttr_createParsed(
+    BridgedASTContext cContext, SourceLoc atLoc, SourceRange range,
+    FunctionCallingConvention convention, SourceLoc conventionLoc) {
+  return new (cContext.unbridged())
+      CallingConventionAttr(atLoc, range, convention, conventionLoc);
+}

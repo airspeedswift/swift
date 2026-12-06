@@ -2801,8 +2801,9 @@ static CanSILFunctionType getSILFunctionType(
   // function types from having generic parameters or results.
   if (!constant &&
       origType.isTypeParameter() &&
-      substFnInterfaceType->getExtInfo().getSILRepresentation()
-        != SILFunctionType::Representation::Thick &&
+      (substFnInterfaceType->getExtInfo().getSILRepresentation()
+         != SILFunctionType::Representation::Thick ||
+       substFnInterfaceType->getExtInfo().hasExplicitCallingConvention()) &&
       isa<FunctionType>(substFnInterfaceType)) {
     origType = AbstractionPattern(genericSig,
                                   substFnInterfaceType);
@@ -5697,6 +5698,8 @@ TypeConverter::getLoweredFormalTypes(SILDeclRef constant,
 
   if (innerExtInfo.hasSendingResult())
     extInfo = extInfo.withSendingResult();
+  if (innerExtInfo.hasExplicitCallingConvention())
+    extInfo = extInfo.withCallingConvention(innerExtInfo.getCallingConvention());
 
   // FIXME: Bring the scopes bound by the curried function types, like
   // `self`'s access, into the uncurried one.
@@ -5860,7 +5863,8 @@ SILFunctionType::isABICompatibleWith(CanSILFunctionType other,
   // this type as if it had type `other`.
 
   // The calling convention and function representation can't be changed.
-  if (getRepresentation() != other->getRepresentation())
+  if (getRepresentation() != other->getRepresentation() ||
+      getCallingConvention() != other->getCallingConvention())
     return ABICompatibilityCheckResult::DifferentFunctionRepresentations;
 
   if (isAsync() != other->isAsync())

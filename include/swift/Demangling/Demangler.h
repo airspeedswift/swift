@@ -703,6 +703,7 @@ protected:
   NodePointer demangleDifferentiabilityWitness();
   NodePointer demangleIndexSubset();
   NodePointer demangleDifferentiableFunctionType();
+  NodePointer demangleCallingConventionFunctionType();
 
   NodePointer demangleConstrainedExistentialRequirementList();
 

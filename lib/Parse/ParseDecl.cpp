@@ -2729,6 +2729,58 @@ static std::optional<SourceRange> parseCallableAttrArgument(Parser &P,
   return SourceRange(lpLoc, rpLoc);
 }
 
+struct ParsedCallingConventionArg {
+  SourceRange parens;
+  FunctionCallingConvention convention;
+  SourceLoc conventionLoc;
+};
+
+static std::optional<ParsedCallingConventionArg>
+parseCallingConventionAttrArgument(Parser &P, bool justChecking) {
+  SourceLoc lpLoc = P.Tok.getLoc(), rpLoc;
+  if (!P.consumeIfAttributeLParen()) {
+    if (!justChecking)
+      P.diagnose(P.Tok, diag::attr_expected_lparen, "callingConvention",
+                 /*isModifier=*/false);
+    return std::nullopt;
+  }
+
+  bool invalid = false;
+  FunctionCallingConvention cc = FunctionCallingConvention::Default;
+  SourceLoc ccLoc;
+  if (P.Tok.is(tok::identifier)) {
+    StringRef text = P.Tok.getText();
+    ccLoc = P.consumeToken(tok::identifier);
+    if (text == "tail") {
+      cc = FunctionCallingConvention::Tail;
+    } else if (text == "preserveNone" || text == "preserve_none") {
+      cc = FunctionCallingConvention::PreserveNone;
+    } else if (text == "preserveNoneKeepX19X24" ||
+               text == "preserve_none_keep_x19_x24") {
+      cc = FunctionCallingConvention::PreserveNoneKeepX19X24;
+    } else {
+      if (!justChecking)
+        P.diagnose(ccLoc, diag::attr_calling_convention_unknown, text);
+      invalid = true;
+    }
+  } else {
+    if (!justChecking)
+      P.diagnose(P.Tok, diag::attr_calling_convention_expected_name);
+    invalid = true;
+  }
+
+  if (justChecking && !P.Tok.is(tok::r_paren))
+    return std::nullopt;
+  if (P.parseMatchingToken(tok::r_paren, rpLoc,
+                           diag::attr_calling_convention_expected_rparen,
+                           lpLoc))
+    return std::nullopt;
+
+  if (invalid)
+    return std::nullopt;
+  return ParsedCallingConventionArg{SourceRange(lpLoc, rpLoc), cc, ccLoc};
+}
+
 ParserStatus Parser::parseNewDeclAttribute(DeclAttributes &Attributes,
                                            SourceLoc AtLoc, DeclAttrKind DK,
                                            bool isFromClangAttribute) {
@@ -4550,6 +4602,20 @@ ParserStatus Parser::parseNewDeclAttribute(DeclAttributes &Attributes,
 
     break;
   }
+
+  case DeclAttrKind::CallingConvention: {
+    auto parsed =
+        parseCallingConventionAttrArgument(*this, /*justChecking=*/false);
+    if (!parsed)
+      return makeParserSuccess();
+    AttrRange = SourceRange(Loc, parsed->parens.End);
+
+    if (!DiscardAttribute)
+      Attributes.add(new (Context) CallingConventionAttr(
+          AtLoc, AttrRange, parsed->convention, parsed->conventionLoc));
+
+    break;
+  }
   }
 
   if (DuplicateAttribute) {
@@ -5725,6 +5791,18 @@ ParserStatus Parser::parseTypeAttribute(TypeOrCustomAttr &result,
 
     if (!justChecking)
       result = new (Context) CallableTypeAttr(AtLoc, attrLoc, *parens);
+    return makeParserSuccess();
+  }
+
+  case TypeAttrKind::CallingConvention: {
+    auto parsed = parseCallingConventionAttrArgument(*this, justChecking);
+    if (!parsed)
+      return makeParserError();
+
+    if (!justChecking)
+      result = new (Context) CallingConventionTypeAttr(
+          AtLoc, attrLoc, parsed->parens, parsed->convention,
+          parsed->conventionLoc);
     return makeParserSuccess();
   }
   }

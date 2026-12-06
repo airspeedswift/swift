@@ -193,6 +193,27 @@ extension ASTGenDiagnostic {
     )
   }
 
+  static func expectedLParenInCallingConventionAttribute(_ attribute: AttributeSyntax) -> Self {
+    Self(
+      node: attribute,
+      message: "expected '(' in 'callingConvention' attribute"
+    )
+  }
+
+  static func expectedNameInCallingConventionAttribute(_ node: some SyntaxProtocol) -> Self {
+    Self(
+      node: node,
+      message: "expected calling convention name ('tail' or 'preserveNone') in '@callingConvention' attribute"
+    )
+  }
+
+  static func unknownCallingConventionAttribute(_ node: some SyntaxProtocol, name: String) -> Self {
+    Self(
+      node: node,
+      message: "unknown calling convention '\(name)' in '@callingConvention' attribute; expected 'tail' or 'preserveNone'"
+    )
+  }
+
   static func expectedStringLiteralArgument(_ node: some SyntaxProtocol) -> Self {
     Self(
       node: node,

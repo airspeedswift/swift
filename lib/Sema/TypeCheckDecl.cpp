@@ -32,6 +32,7 @@
 #include "swift/AST/ASTVisitor.h"
 #include "swift/AST/ASTWalker.h"
 #include "swift/AST/AccessScope.h"
+#include "swift/AST/SemanticAttrs.h"
 #include "swift/AST/Attr.h"
 #include "swift/AST/ClangModuleLoader.h"
 #include "swift/AST/ConformanceLookup.h"
@@ -2853,6 +2854,16 @@ InterfaceTypeRequest::evaluate(Evaluator &eval, ValueDecl *D) const {
         if (fd->hasSendingResult())
           infoBuilder = infoBuilder.withSendingResult();
         infoBuilder = infoBuilder.withCoroutine(fd->isCoroutine());
+        if (auto *ccAttr = fd->getAttrs().getAttribute<CallingConventionAttr>()) {
+          if (!ccAttr->isInvalid())
+            infoBuilder = infoBuilder.withCallingConvention(ccAttr->getConvention());
+        } else if (fd->getAttrs().hasSemanticsAttr(semantics::PRESERVE_NONE_KEEP_X19_X24)) {
+          infoBuilder = infoBuilder.withCallingConvention(
+              FunctionCallingConvention::PreserveNoneKeepX19X24);
+        } else if (fd->getAttrs().hasSemanticsAttr(semantics::PRESERVE_NONE)) {
+          infoBuilder = infoBuilder.withCallingConvention(
+              FunctionCallingConvention::PreserveNone);
+        }
       }
 
       // Lifetime dependencies only apply to the outer function type for

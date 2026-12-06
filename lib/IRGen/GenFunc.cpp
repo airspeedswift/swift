@@ -2565,6 +2565,20 @@ static llvm::Value *emitPartialApplicationForwarder(
   }
 
   emission->createReturn(call);
+  if (call->isTailCall() &&
+      (fwd->getCallingConv() == llvm::CallingConv::SwiftTail ||
+       fwd->getCallingConv() == llvm::CallingConv::PreserveNone) &&
+      fwd->getCallingConv() == call->getCallingConv() &&
+      fwd->getReturnType() == call->getType()) {
+    if (auto *ret = dyn_cast_or_null<llvm::ReturnInst>(call->getNextNode())) {
+      if (!ret->getReturnValue() || ret->getReturnValue() == call)
+        call->setTailCallKind(llvm::CallInst::TCK_MustTail);
+    }
+  }
+  if (outType->getCallingConvention() ==
+      FunctionCallingConvention::PreserveNoneKeepX19X24) {
+    fwd->addFnAttr("aarch64-preserve-none-keep-x19-x24");
+  }
   emission->end();
 
   return asyncFunctionPtr ? asyncFunctionPtr : fwd;

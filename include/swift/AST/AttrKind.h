@@ -151,6 +151,14 @@ enum class ENUM_EXTENSIBILITY_ATTR(closed) ExecutionSemantics : uint8_t {
   Last_ExecutionSemantics = Once
 };
 
+enum class ENUM_EXTENSIBILITY_ATTR(closed) FunctionCallingConvention : uint8_t {
+  Default SWIFT_NAME("default") = 0,
+  Tail SWIFT_NAME("tail") = 1,
+  PreserveNone SWIFT_NAME("preserveNone") = 2,
+  PreserveNoneKeepX19X24 SWIFT_NAME("preserveNoneKeepX19X24") = 3,
+  Last_FunctionCallingConvention = PreserveNoneKeepX19X24
+};
+
 enum class ENUM_EXTENSIBILITY_ATTR(closed) DeclAttrKind : unsigned {
 #define DECL_ATTR(_, CLASS, ...) CLASS,
 #define LAST_DECL_ATTR(CLASS) Last_DeclAttr = CLASS,

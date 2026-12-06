@@ -698,6 +698,9 @@ static StringRef getDumpString(ExecutionSemantics semantics) {
   }
   llvm_unreachable("covered switch");
 }
+static StringRef getDumpString(FunctionCallingConvention cc) {
+  return getFunctionCallingConventionName(cc);
+}
 static StringRef getDumpString(ConformanceEntryKind kind) {
   switch (kind) {
   case ConformanceEntryKind::Inherited:
@@ -5839,6 +5842,12 @@ public:
         Label::always("params"));
     printFoot();
   }
+
+  void visitCallingConventionAttr(CallingConventionAttr *Attr, Label label) {
+    printCommon(Attr, "calling_convention_attr", label);
+    printField(Attr->getConvention(), Label::always("convention"));
+    printFoot();
+  }
 };
 
 } // end anonymous namespace
@@ -6834,6 +6843,10 @@ namespace {
         if (!T->hasTypeDependencyFor(TypeDependenceKind::ExecutionSemantics)) {
           if (auto semantics = T->getExecutionSemantics())
             printField(*semantics, Label::always("execution_semantics"));
+        }
+        if (T->hasExplicitCallingConvention()) {
+          printField(T->getCallingConvention(),
+                     Label::always("calling_convention"));
         }
         printFlag(T->isCoroutine(), "@yield_once");
         if (T->isDifferentiable()) {

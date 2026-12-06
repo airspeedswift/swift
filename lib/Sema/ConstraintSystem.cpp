@@ -1449,6 +1449,12 @@ FunctionType::ExtInfo ClosureEffectsRequest::evaluate(
                                              : ExecutionSemantics::AtMostOnce;
   }
 
+  FunctionCallingConvention callingConv = FunctionCallingConvention::Default;
+  if (auto *ccAttr = expr->getAttrs().getAttribute<CallingConventionAttr>()) {
+    if (!ccAttr->isInvalid())
+      callingConv = ccAttr->getConvention();
+  }
+
   if (throws || async) {
     if (expr->getThrowsLoc().isValid() && !expr->getExplicitThrownTypeRepr())
       diagnoseUntypedThrows(expr, expr->getThrowsLoc());
@@ -1467,13 +1473,17 @@ FunctionType::ExtInfo ClosureEffectsRequest::evaluate(
         .withAsync(async)
         .withSendable(sendable)
         .withExecutionSemantics(executionSemantics)
+        .withCallingConvention(callingConv)
         .build();
   }
 
   // Scan the body to determine the effects.
   auto body = expr->getBody();
   if (!body)
-    return ASTExtInfoBuilder().withSendable(sendable).build();
+    return ASTExtInfoBuilder()
+        .withSendable(sendable)
+        .withCallingConvention(callingConv)
+        .build();
 
   auto throwFinder = FindInnerThrows(expr);
   body->walk(throwFinder);
@@ -1482,6 +1492,7 @@ FunctionType::ExtInfo ClosureEffectsRequest::evaluate(
       .withAsync(bool(findAsyncNode(expr)))
       .withSendable(sendable)
       .withExecutionSemantics(executionSemantics)
+      .withCallingConvention(callingConv)
       .build();
 }
 

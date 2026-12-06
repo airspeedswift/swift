@@ -439,6 +439,7 @@ public:
   void visitSectionAttr(SectionAttr *attr);
   void visitTargetAttr(TargetAttr *attr);
   void visitTailAllocatedAttr(TailAllocatedAttr *attr);
+  void visitCallingConventionAttr(CallingConventionAttr *attr);
 
   void visitDynamicCallableAttr(DynamicCallableAttr *attr);
 
@@ -2910,6 +2911,23 @@ void AttributeChecker::visitTailAllocatedAttr(TailAllocatedAttr *attr) {
   if (llvm::any_of(attr->getResolvedTypes(classDecl),
                    [](Type type) { return type->hasError(); }))
     attr->setInvalid();
+}
+
+void AttributeChecker::visitCallingConventionAttr(CallingConventionAttr *attr) {
+  auto *AFD = cast<AbstractFunctionDecl>(D);
+  auto cc = attr->getConvention();
+  auto spelling = getFunctionCallingConventionAttrSpelling(cc);
+  if (AFD->hasAsync()) {
+    diagnoseAndRemoveAttr(attr, diag::calling_convention_attr_async, spelling);
+    return;
+  }
+  if ((cc == FunctionCallingConvention::PreserveNone ||
+       cc == FunctionCallingConvention::PreserveNoneKeepX19X24) &&
+      !Ctx.LangOpts.Target.isAArch64() && !Ctx.LangOpts.Target.isX86_64()) {
+    diagnoseAndRemoveAttr(attr, diag::calling_convention_attr_unsupported_target,
+                          spelling, Ctx.LangOpts.Target.getArchName());
+    return;
+  }
 }
 
 ArrayRef<Type> ResolveTailAllocatedTypesRequest::evaluate(
@@ -9993,6 +10011,20 @@ public:
 
   void visitCallableAttr(CallableAttr *attr) {
     checkExecutionSemanticsAttr(attr);
+  }
+
+  void visitCallingConventionAttr(CallingConventionAttr *attr) {
+    auto cc = attr->getConvention();
+    auto spelling = getFunctionCallingConventionAttrSpelling(cc);
+    if ((cc == FunctionCallingConvention::PreserveNone ||
+         cc == FunctionCallingConvention::PreserveNoneKeepX19X24) &&
+        !ctx.LangOpts.Target.isAArch64() && !ctx.LangOpts.Target.isX86_64()) {
+      ctx.Diags.diagnose(attr->getLocation(),
+                         diag::calling_convention_attr_unsupported_target,
+                         spelling, ctx.LangOpts.Target.getArchName());
+      attr->setInvalid();
+      return;
+    }
   }
 
   void visitCustomAttr(CustomAttr *attr) {

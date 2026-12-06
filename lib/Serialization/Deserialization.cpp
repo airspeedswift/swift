@@ -3480,6 +3480,23 @@ getActualFunctionTypeExecutionSemantics(uint8_t semantics) {
   }
 }
 
+static std::optional<swift::FunctionCallingConvention>
+getActualFunctionTypeCallingConvention(uint8_t cc) {
+  switch (cc) {
+  case (uint8_t)serialization::FunctionTypeCallingConvention::Default:
+    return swift::FunctionCallingConvention::Default;
+  case (uint8_t)serialization::FunctionTypeCallingConvention::Tail:
+    return swift::FunctionCallingConvention::Tail;
+  case (uint8_t)serialization::FunctionTypeCallingConvention::PreserveNone:
+    return swift::FunctionCallingConvention::PreserveNone;
+  case (uint8_t)
+      serialization::FunctionTypeCallingConvention::PreserveNoneKeepX19X24:
+    return swift::FunctionCallingConvention::PreserveNoneKeepX19X24;
+  default:
+    return std::nullopt;
+  }
+}
+
 /// Translate from the Serialization differentiability kind enum values to the
 /// AST strongly-typed enum.
 ///
@@ -7051,6 +7068,21 @@ llvm::Error DeclDeserializer::deserializeDeclCommon() {
         break;
       }
 
+      case decls_block::CallingConvention_DECL_ATTR: {
+        bool isImplicit;
+        uint8_t rawCallingConv;
+        serialization::decls_block::CallingConventionDeclAttrLayout::readRecord(
+            scratch, isImplicit, rawCallingConv);
+        auto cc = getActualFunctionTypeCallingConvention(rawCallingConv);
+        if (!cc) {
+          MF.fatal();
+          return llvm::Error::success();
+        }
+        Attr = new (ctx) CallingConventionAttr(SourceLoc(), SourceRange(),
+                                               *cc, SourceLoc(), isImplicit);
+        break;
+      }
+
       case decls_block::Custom_DECL_ATTR: {
         // Deserialize the custom attributes after the attached decl,
         // skip for now.
@@ -8151,7 +8183,8 @@ detail::function_deserializer::deserialize(ModuleFile &MF,
                                            SmallVectorImpl<uint64_t> &scratch,
                                            StringRef blobData, bool isGeneric) {
   TypeID resultID;
-  uint8_t rawRepresentation, rawDiffKind, rawExecutionSemantics;
+  uint8_t rawRepresentation, rawDiffKind, rawExecutionSemantics,
+      rawCallingConvention;
   bool noescape = false, sendable, async, throws, hasSendingResult, coro;
   TypeID thrownErrorID;
   GenericSignature genericSig;
@@ -8162,13 +8195,13 @@ detail::function_deserializer::deserialize(ModuleFile &MF,
     decls_block::FunctionTypeLayout::readRecord(
         scratch, resultID, rawRepresentation, clangTypeID, noescape, sendable,
         async, throws, thrownErrorID, rawDiffKind, rawIsolation,
-        hasSendingResult, rawExecutionSemantics, coro);
+        hasSendingResult, rawExecutionSemantics, rawCallingConvention, coro);
   } else {
     GenericSignatureID rawGenericSig;
     decls_block::GenericFunctionTypeLayout::readRecord(
         scratch, resultID, rawRepresentation, sendable, async, throws,
         thrownErrorID, rawDiffKind, rawIsolation, hasSendingResult,
-        rawExecutionSemantics, coro, rawGenericSig);
+        rawExecutionSemantics, rawCallingConvention, coro, rawGenericSig);
     genericSig = MF.getGenericSignature(rawGenericSig);
     clangTypeID = 0;
   }
@@ -8193,6 +8226,11 @@ detail::function_deserializer::deserialize(ModuleFile &MF,
   auto executionSemantics =
       getActualFunctionTypeExecutionSemantics(rawExecutionSemantics);
   if (!executionSemantics.has_value())
+    return MF.diagnoseFatal();
+
+  auto callingConvention =
+      getActualFunctionTypeCallingConvention(rawCallingConvention);
+  if (!callingConvention.has_value())
     return MF.diagnoseFatal();
 
   const clang::Type *clangFunctionType = nullptr;
@@ -8230,6 +8268,7 @@ detail::function_deserializer::deserialize(ModuleFile &MF,
           .withSendable(sendable)
           .withAsync(async)
           .withCoroutine(coro)
+          .withCallingConvention(*callingConvention)
           .build();
 
   auto resultTy = MF.getTypeChecked(resultID);
@@ -8763,6 +8802,7 @@ Expected<Type> DESERIALIZE_TYPE(SIL_FUNCTION_TYPE)(
   bool sendable;
   bool noescape;
   uint8_t rawExecutionSemantics;
+  uint8_t rawCallingConvention;
   uint8_t rawIsolation;
   bool hasErrorResult;
   unsigned numParams;
@@ -8777,8 +8817,8 @@ Expected<Type> DESERIALIZE_TYPE(SIL_FUNCTION_TYPE)(
   decls_block::SILFunctionTypeLayout::readRecord(
       scratch, sendable, async, rawCoroutineKind, rawCalleeConvention,
       rawRepresentation, pseudogeneric, noescape, unimplementable,
-      rawExecutionSemantics, rawIsolation, rawDiffKind, hasErrorResult,
-      numParams, numYields, numResults, rawInvocationGenericSig,
+      rawExecutionSemantics, rawCallingConvention, rawIsolation, rawDiffKind,
+      hasErrorResult, numParams, numYields, numResults, rawInvocationGenericSig,
       rawInvocationSubs, rawPatternSubs, clangFunctionTypeID, variableData);
 
   // Process the ExtInfo.
@@ -8808,11 +8848,17 @@ Expected<Type> DESERIALIZE_TYPE(SIL_FUNCTION_TYPE)(
   if (!executionSemantics.has_value())
     return MF.diagnoseFatal();
 
+  auto callingConvention =
+      getActualFunctionTypeCallingConvention(rawCallingConvention);
+  if (!callingConvention.has_value())
+    return MF.diagnoseFatal();
+
   auto extInfo = SILFunctionType::ExtInfoBuilder(
                      *representation, pseudogeneric, noescape, sendable, async,
                      unimplementable, *executionSemantics, *isolation,
                      *diffKind, clangFunctionType,
                      /*LifetimeDependenceInfo*/ {})
+                     .withCallingConvention(*callingConvention)
                      .build();
 
   // Process the coroutine kind.

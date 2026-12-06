@@ -4144,6 +4144,41 @@ public:
   }
 };
 
+/// Returns the argument spelling (`tail`, `preserveNone`, ...) for \p cc.
+const char *getFunctionCallingConventionName(FunctionCallingConvention cc);
+
+/// Returns `@callingConvention(...)` for \p cc.
+const char *getFunctionCallingConventionAttrSpelling(FunctionCallingConvention cc);
+
+/// The `@callingConvention(...)` attribute on a function or closure.
+class CallingConventionAttr : public DeclAttribute {
+  FunctionCallingConvention Convention;
+  SourceLoc ConventionLoc;
+
+public:
+  CallingConventionAttr(SourceLoc atLoc, SourceRange range,
+                        FunctionCallingConvention convention,
+                        SourceLoc conventionLoc, bool implicit = false)
+      : DeclAttribute(DeclAttrKind::CallingConvention, atLoc, range, implicit),
+        Convention(convention), ConventionLoc(conventionLoc) {}
+
+  FunctionCallingConvention getConvention() const { return Convention; }
+  SourceLoc getConventionLoc() const { return ConventionLoc; }
+
+  static bool classof(const DeclAttribute *DA) {
+    return DA->getKind() == DeclAttrKind::CallingConvention;
+  }
+
+  CallingConventionAttr *clone(ASTContext &ctx) const {
+    return new (ctx) CallingConventionAttr(AtLoc, Range, Convention,
+                                           ConventionLoc, isImplicit());
+  }
+
+  bool isEquivalent(const CallingConventionAttr *other, Decl *attachedTo) const {
+    return Convention == other->Convention;
+  }
+};
+
 /// The `@_scopeParams` attribute, which declares the explicit scope parameters
 /// of a function or type, e.g. `@_scopeParams(a, b)`.
 class ScopeParamsAttr : public DeclAttribute {
@@ -5023,6 +5058,25 @@ class CallableTypeAttr : public SimpleTypeAttrWithArgs<TypeAttrKind::Callable> {
 public:
   CallableTypeAttr(SourceLoc atLoc, SourceLoc kwLoc, SourceRange parensRange)
       : SimpleTypeAttr(atLoc, kwLoc, parensRange) {}
+
+  void printImpl(ASTPrinter &printer, const PrintOptions &options) const;
+};
+
+class CallingConventionTypeAttr
+    : public SimpleTypeAttrWithArgs<TypeAttrKind::CallingConvention> {
+  FunctionCallingConvention Convention;
+  SourceLoc ConventionLoc;
+
+public:
+  CallingConventionTypeAttr(SourceLoc atLoc, SourceLoc kwLoc,
+                            SourceRange parensRange,
+                            FunctionCallingConvention convention,
+                            SourceLoc conventionLoc)
+      : SimpleTypeAttr(atLoc, kwLoc, parensRange), Convention(convention),
+        ConventionLoc(conventionLoc) {}
+
+  FunctionCallingConvention getConvention() const { return Convention; }
+  SourceLoc getConventionLoc() const { return ConventionLoc; }
 
   void printImpl(ASTPrinter &printer, const PrintOptions &options) const;
 };

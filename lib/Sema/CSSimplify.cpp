@@ -2462,6 +2462,8 @@ static bool matchFunctionRepresentations(FunctionType::ExtInfo einfo1,
                                          ConstraintSystemOptions options) {
   auto rep1 = einfo1.getRepresentation();
   auto rep2 = einfo2.getRepresentation();
+  if (einfo1.getCallingConvention() != einfo2.getCallingConvention())
+    return false;
   bool clangTypeMismatch =
       (options.contains(ConstraintSystemFlags::UseClangFunctionTypes) &&
        (einfo1.getClangTypeInfo() != einfo2.getClangTypeInfo()));
@@ -12688,6 +12690,12 @@ bool ConstraintSystem::resolveClosure(TypeVariableType *typeVar,
       } else if (auto semantics = contextualFnType->getExecutionSemantics()) {
         closureExtInfo = closureExtInfo.withExecutionSemantics(semantics);
       }
+    }
+
+    if (!closureExtInfo.hasExplicitCallingConvention() &&
+        contextualFnType->hasExplicitCallingConvention()) {
+      closureExtInfo = closureExtInfo.withCallingConvention(
+          contextualFnType->getCallingConvention());
     }
   }
 

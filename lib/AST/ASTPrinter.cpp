@@ -7460,6 +7460,15 @@ public:
     Printer << " ";
   }
 
+  void printCallingConventionAttr(FunctionCallingConvention cc) {
+    if (cc == FunctionCallingConvention::Default)
+      return;
+    Printer.callPrintStructurePre(PrintStructureKind::BuiltinAttribute);
+    Printer.printAttrName(getFunctionCallingConventionAttrSpelling(cc));
+    Printer.printStructurePost(PrintStructureKind::BuiltinAttribute);
+    Printer << " ";
+  }
+
   void printFunctionExtInfo(AnyFunctionType *fnType,
                             NonRecursivePrintOptions nrOptions) {
     if (!fnType->hasExtInfo()) {
@@ -7534,6 +7543,11 @@ public:
                                        ? TypeAttrKind::Once
                                        : TypeAttrKind::Callable))
         printExecutionSemanticsAttr(*semantics);
+    }
+
+    if (info.hasExplicitCallingConvention() &&
+        !Options.excludeAttrKind(TypeAttrKind::CallingConvention)) {
+      printCallingConventionAttr(info.getCallingConvention());
     }
 
     // Print lifetime dependencies using Swift syntax.
@@ -7747,6 +7761,8 @@ public:
     }
     if (auto semantics = info.getExecutionSemantics())
       printExecutionSemanticsAttr(*semantics);
+    if (info.hasExplicitCallingConvention())
+      printCallingConventionAttr(info.getCallingConvention());
   }
 
   /// Print a function type's parameter list.

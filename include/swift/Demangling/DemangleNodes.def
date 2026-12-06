@@ -435,6 +435,8 @@ NODE(YieldTypes)
 NODE(CalledAtMostOnceFunctionType)
 NODE(ImplCalledAtMostOnceFunction)
 NODE(BackDeploymentCopy)
+NODE(CallingConventionFunctionType)
+NODE(ImplCallingConvention)
 
 #undef CONTEXT_NODE
 #undef NODE
