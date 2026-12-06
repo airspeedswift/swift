@@ -466,6 +466,12 @@ public:
   /// The current context where formal evaluation cleanups are managed.
   FormalEvaluationContext FormalEvalContext;
 
+  /// While a 'become' statement is emitted, its call: the apply or try_apply
+  /// that SILGenApply emits for it is marked [musttail] and recorded in
+  /// BecomeTailCallApply.
+  ApplyExpr *BecomeTailCall = nullptr;
+  SILInstruction *BecomeTailCallApply = nullptr;
+
   /// VarLoc - representation of an emitted local variable or constant.  There
   /// are four scenarios here:
   ///
@@ -2383,6 +2389,12 @@ public:
                                CanType resultType = CanType());
 
   void emitReturnExpr(SILLocation loc, Expr *ret);
+
+  /// Emit a 'become' statement: a guaranteed tail call. The call is emitted
+  /// as an apply marked [musttail] and returned as by a 'return' statement;
+  /// the become-tail-call-checker pass then ends the caller's lifetimes before
+  /// the call and diagnoses what remains between the call and the return.
+  void emitBecomeStmt(SILLocation loc, BecomeStmt *S);
 
   bool
   emitBorrowOrMutateAccessorResult(SILLocation loc, Expr *ret,

@@ -148,6 +148,10 @@ public class Instruction : CustomStringConvertible, Hashable {
     return bridged.emitsNoMachineCode()
   }
 
+  public final var isMustTailInvariantBuiltin: Bool {
+    return bridged.isMustTailInvariantBuiltin()
+  }
+
   public final var mayRelease: Bool {
     return bridged.mayRelease()
   }

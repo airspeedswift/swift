@@ -355,6 +355,8 @@ struct BridgedType {
       bool hasExecutionSemantics,
       swift::ExecutionSemantics executionSemantics) const;
   BRIDGED_INLINE BridgedArgumentConvention getCalleeConvention() const;
+  BRIDGED_INLINE bool hasSwiftSelfParameter() const;
+  BRIDGED_INLINE bool hasAutoreleasedResult() const;
 
   BRIDGED_INLINE SwiftInt getNumPackElements() const;
   BRIDGED_INLINE BridgedType getPackElementType(SwiftInt idx) const;
@@ -822,6 +824,7 @@ struct BridgedInstruction {
   BRIDGED_INLINE bool maySuspend() const;
   BRIDGED_INLINE bool isAllocatingStack() const;
   BRIDGED_INLINE bool emitsNoMachineCode() const;
+  BRIDGED_INLINE bool isMustTailInvariantBuiltin() const;
   BRIDGED_INLINE bool shouldBeForwarding() const;
   BRIDGED_INLINE bool isIdenticalTo(BridgedInstruction inst) const;
   BRIDGED_INLINE SwiftInt getRawIndexInBlock() const;

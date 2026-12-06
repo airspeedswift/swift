@@ -90,6 +90,7 @@ private func registerSwiftPasses() {
   registerPass(condFailOptimization, { condFailOptimization.run($0) })
   registerPass(diagnoseInfiniteRecursion, { diagnoseInfiniteRecursion.run($0) })
   registerPass(implicitDestroyChecker, { implicitDestroyChecker.run($0) })
+  registerPass(becomeTailCallChecker, { becomeTailCallChecker.run($0) })
   registerPass(destroyHoisting, { destroyHoisting.run($0) })
   registerPass(mandatoryDestroyHoisting, { mandatoryDestroyHoisting.run($0) })
   registerPass(initializeStaticGlobalsPass, { initializeStaticGlobalsPass.run($0) })

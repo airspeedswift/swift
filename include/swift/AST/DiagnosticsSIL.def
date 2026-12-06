@@ -1481,5 +1481,43 @@ ERROR(unsupported_borrow_abstraction, none,
 ERROR(tail_allocated_wrong_element_types, none,
       "%0 must be tail-allocated with its '@_tailAllocated' element types",
       (Type))
+
+// 'become' (guaranteed tail call) diagnostics.
+GROUPED_ERROR(become_code_after_call,GuaranteedTailCall,none,
+      "'become' cannot guarantee a tail call because code must run after the "
+      "call returns", ())
+NOTE(become_code_after_call_hint,none,
+      "a 'defer' block or the end of a dynamically enforced access cannot run "
+      "after a tail call", ())
+GROUPED_ERROR(become_borrows_caller_value,GuaranteedTailCall,none,
+      "'become' cannot guarantee a tail call because the call borrows a value "
+      "that the caller owns", ())
+NOTE(become_borrows_caller_value_hint,none,
+      "pass the value to a 'consuming' parameter so that the callee owns it",
+      ())
+GROUPED_ERROR(become_signature_mismatch,GuaranteedTailCall,none,
+      "'become' cannot guarantee a tail call because the callee "
+      "%select{is a different kind of function from the caller|"
+      "has a different generic signature from the caller|"
+      "takes different parameters from the caller|"
+      "returns a different type from the caller|"
+      "throws a different error type from the caller|"
+      "is a method call on a different instance from 'self'}0", (unsigned))
+NOTE(become_signature_mismatch_hint,none,
+      "a tail call's callee must have the same parameter types, result type, "
+      "generic signature and kind of function as the caller", ())
+GROUPED_ERROR(become_generic_in_embedded,GuaranteedTailCall,none,
+      "'become' of a generic function is not supported in Embedded Swift, "
+      "where every generic function is specialized", ())
+GROUPED_ERROR(become_throwing_unsupported,GuaranteedTailCall,none,
+      "'become' of a throwing function is not supported yet", ())
+GROUPED_ERROR(become_needs_reabstraction,GuaranteedTailCall,none,
+      "'become' cannot guarantee a tail call because the call's result must "
+      "be reabstracted", ())
+GROUPED_ERROR(become_indirect_result,GuaranteedTailCall,none,
+      "'become' is not supported yet in a function whose result is returned "
+      "indirectly", ())
+GROUPED_ERROR(become_lost_tail_call,GuaranteedTailCall,none,
+      "'become' cannot guarantee a tail call here", ())
 #define UNDEFINE_DIAGNOSTIC_MACROS
 #include "DefineDiagnosticMacros.h"

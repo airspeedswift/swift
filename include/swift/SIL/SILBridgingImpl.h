@@ -606,6 +606,34 @@ BridgedArgumentConvention BridgedType::getCalleeConvention() const {
   return getArgumentConvention(fnType->getCalleeConvention());
 }
 
+bool BridgedType::hasSwiftSelfParameter() const {
+  auto fnType = unbridged().getAs<swift::SILFunctionType>();
+  if (!fnType || !fnType->hasSelfParam())
+    return false;
+  if (fnType->getRepresentation() == swift::SILFunctionTypeRepresentation::COMMethod)
+    return true;
+  swift::SILParameterInfo param = fnType->getSelfParameter();
+  if (param.isFormalIndirect())
+    return true;
+  swift::CanType type = param.getInterfaceType();
+  if (auto metatype = llvm::dyn_cast<swift::MetatypeType>(type.getPointer()))
+    return metatype->getRepresentation() != swift::MetatypeRepresentation::Thin;
+  if (type->mayHaveSuperclass() ||
+      llvm::isa<swift::SubstitutableType>(type.getPointer()) ||
+      type->isObjCExistentialType())
+    return true;
+  return false;
+}
+
+bool BridgedType::hasAutoreleasedResult() const {
+  auto fnType = unbridged().getAs<swift::SILFunctionType>();
+  if (!fnType)
+    return false;
+  return llvm::any_of(fnType->getResults(), [](swift::SILResultInfo res) {
+    return res.getConvention() == swift::ResultConvention::Autoreleased;
+  });
+}
+
 SwiftInt BridgedType::getNumPackElements() const {
   return unbridged().getNumPackElements();
 }
@@ -1450,6 +1478,12 @@ bool BridgedInstruction::isAllocatingStack() const {
 
 bool BridgedInstruction::emitsNoMachineCode() const {
   return swift::emitsNoMachineCode(unbridged());
+}
+
+bool BridgedInstruction::isMustTailInvariantBuiltin() const {
+  if (auto *bi = llvm::dyn_cast<swift::BuiltinInst>(unbridged()))
+    return bi->getBuiltinInfo().ID == swift::BuiltinValueKind::MustTailInvariant;
+  return false;
 }
 
 bool BridgedInstruction::shouldBeForwarding() const {

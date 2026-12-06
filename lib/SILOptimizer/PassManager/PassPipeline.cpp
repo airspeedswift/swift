@@ -269,6 +269,12 @@ static void addMandatoryDiagnosticOptPipeline(SILPassPipelinePlan &P) {
   P.addYieldOnceCheck();
   P.addEmitDFDiagnostics();
 
+  // End the caller's lifetimes before each 'become' tail call and diagnose
+  // what cannot end there. Runs after the move-only and consume checkers, which
+  // turn a forwarded owned value's copy and destroy into a move, and before
+  // OnoneSimplification, so it sees the same SIL at every optimization level.
+  P.addBecomeTailCallChecker();
+
   // Only issue weak lifetime warnings for users who select object lifetime
   // optimization. The risk of spurious warnings outweighs the benefits.
   if (P.getOptions().CopyPropagation >= CopyPropagationOption::Optimizing) {

@@ -178,6 +178,14 @@ public struct Type : TypeProperties, CustomStringConvertible, NoReflectionChildr
     bridged.getCalleeConvention().convention
   }
 
+  public var hasSwiftSelfParameter: Bool {
+    bridged.hasSwiftSelfParameter()
+  }
+
+  public var hasAutoreleasedResult: Bool {
+    bridged.hasAutoreleasedResult()
+  }
+
   /// Returns a function type with the given callee convention.
   public func getFunctionType(withCalleeConvention convention: ArgumentConvention) -> Type {
     return bridged.getFunctionTypeWithCalleeConvention(convention.bridged).type

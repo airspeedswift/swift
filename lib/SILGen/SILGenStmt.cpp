@@ -23,6 +23,7 @@
 #include "SwitchEnumBuilder.h"
 #include "swift/AST/ConformanceLookup.h"
 #include "swift/AST/DiagnosticsSIL.h"
+#include "swift/AST/DiagnosticsSema.h"
 #include "swift/AST/ExistentialLayout.h"
 #include "swift/Basic/Assertions.h"
 #include "swift/Basic/Defer.h"
@@ -932,6 +933,77 @@ void SILGenFunction::emitReturnExpr(SILLocation branchLoc,
   Cleanups.emitBranchAndCleanups(ReturnDest, branchLoc, directResults);
 }
 
+void SILGenFunction::emitBecomeStmt(SILLocation loc, BecomeStmt *S) {
+  Expr *E = S->getResult();
+  auto &ctx = getASTContext();
+
+  // A guaranteed tail call with an indirect (address-only) result is not
+  // supported yet; emit an ordinary return so that the SIL stays valid.
+  if (F.getConventions().hasIndirectSILResults()) {
+    diagnose(ctx, S->getBecomeLoc(), diag::become_indirect_result);
+    emitReturnExpr(loc, E);
+    return;
+  }
+
+  // Reabstracting the call's result would run code between the call and the
+  // return.
+  auto retTy = E->getType()->getCanonicalType();
+  AbstractionPattern origRetTy =
+      TypeContext ? TypeContext->OrigType.getFunctionResultType()
+                  : AbstractionPattern(retTy);
+  if (getLoweredType(origRetTy, retTy) != getLoweredType(retTy)) {
+    diagnose(ctx, S->getBecomeLoc(), diag::become_needs_reabstraction);
+    emitReturnExpr(loc, E);
+    return;
+  }
+
+  // Sema has checked that the operand is a call whose result is the
+  // function's result as is. Emit it as a 'return' would be, with SILGenApply
+  // marking the call [musttail]. The cleanups the return emits after the call
+  // are moved before it, or diagnosed, by the become-tail-call-checker pass.
+  SILInstruction *tailCall = nullptr;
+  {
+    llvm::SaveAndRestore<ApplyExpr *> markCall(BecomeTailCall, S->getCall());
+    llvm::SaveAndRestore<SILInstruction *> recordCall(BecomeTailCallApply,
+                                                      nullptr);
+    emitReturnExpr(loc, E);
+    tailCall = BecomeTailCallApply;
+  }
+
+  if (!tailCall) {
+    // The call was not emitted as an apply of its own, for example because it
+    // was folded into a builtin or a literal.
+    diagnose(ctx, S->getBecomeLoc(), diag::become_requires_call);
+    return;
+  }
+
+  if (auto *tryApply = dyn_cast<TryApplyInst>(tailCall)) {
+    // A tail call that propagates an error is a musttail call with a
+    // swifterror argument, which the code generator cannot emit yet.
+    diagnose(ctx, S->getBecomeLoc(), diag::become_throwing_unsupported);
+    tryApply->setMustTailCall(false);
+    return;
+  }
+
+  // Mark the block with a musttail_invariant builtin at the 'become' location
+  // so that if any optimization or lowering step drops the tail call,
+  // compilation fails naming this 'become' rather than silently emitting an
+  // ordinary call.
+  auto emptyTupleTy = SILType::getEmptyTupleType(ctx);
+  auto invariantId = ctx.getIdentifier("musttail_invariant");
+  if (auto *apply = dyn_cast<ApplyInst>(tailCall)) {
+    SILBuilderWithScope(apply)
+        .createBuiltin(RegularLocation(S), invariantId, emptyTupleTy, {}, {});
+  } else {
+    SILBuilderWithScope(tailCall)
+        .createBuiltin(RegularLocation(S), invariantId, emptyTupleTy, {}, {});
+  }
+}
+
+void StmtEmitter::visitBecomeStmt(BecomeStmt *S) {
+  SGF.emitBecomeStmt(RegularLocation(S), S);
+}
+
 void StmtEmitter::visitReturnStmt(ReturnStmt *S) {
   SILLocation Loc = S->isImplicit() ?
                       (SILLocation)ImplicitReturnLocation(S) :
@@ -1021,10 +1093,6 @@ void StmtEmitter::visitYieldStmt(YieldStmt *S) {
   FullExpr fullExpr(SGF.Cleanups, CleanupLocation(S));
 
   SGF.emitYield(S, sources, origTypes, SGF.CoroutineUnwindDest);
-}
-
-void StmtEmitter::visitBecomeStmt(BecomeStmt *S) {
-  llvm_unreachable("unimplemented");
 }
 
 void StmtEmitter::visitThenStmt(ThenStmt *S) {

@@ -2192,6 +2192,8 @@ static void emitRawApply(SILGenFunction &SGF,
                           /*specializationInfo=*/nullptr,
                           /*isolationCrossing=*/std::nullopt, argLocsRef);
     rawResults.push_back(result);
+    if (result->isMustTailCall())
+      SGF.BecomeTailCallApply = result;
 
   } else if (!substFnType->hasErrorResult()) {
     auto result =
@@ -2199,6 +2201,8 @@ static void emitRawApply(SILGenFunction &SGF,
                           /*specializationInfo=*/nullptr,
                           /*isolationCrossing=*/std::nullopt, argLocsRef);
     rawResults.push_back(result);
+    if (result->isMustTailCall())
+      SGF.BecomeTailCallApply = result;
 
   // Otherwise, we need to create a try_apply.
   } else {
@@ -2228,11 +2232,14 @@ static void emitRawApply(SILGenFunction &SGF,
         loc, substFnType, prevExecutor, *errorAddrOrType, suppressErrorPath);
 
     options -= ApplyFlags::DoesNotThrow;
-    SGF.B.createTryApply(loc, fnValue, subs, argValues, normalBB, errorBB,
-                         options, /*specializationInfo=*/nullptr,
-                         /*isolationCrossing=*/std::nullopt,
-                         /*normalCount=*/ProfileCounter(),
-                         /*errorCount=*/ProfileCounter(), argLocsRef);
+    auto *tryApply = SGF.B.createTryApply(
+        loc, fnValue, subs, argValues, normalBB, errorBB, options,
+        /*specializationInfo=*/nullptr,
+        /*isolationCrossing=*/std::nullopt,
+        /*normalCount=*/ProfileCounter(),
+        /*errorCount=*/ProfileCounter(), argLocsRef);
+    if (tryApply->isMustTailCall())
+      SGF.BecomeTailCallApply = tryApply;
 
     SGF.B.emitBlock(normalBB);
   }
@@ -5400,12 +5407,14 @@ private:
   bool NoThrows;
   /// Is this a 'reasync' function that is known not to 'await'?
   bool NoAsync;
+  /// Is this the call of a 'become' statement, a guaranteed tail call?
+  bool MustTail;
 
 public:
-  CallSite(SILLocation loc, PreparedArguments &&args,
-           bool isNoThrows=false, bool isNoAsync=false)
-      : Loc(loc), Args(std::move(args)),
-        NoThrows(isNoThrows), NoAsync(isNoAsync) {
+  CallSite(SILLocation loc, PreparedArguments &&args, bool isNoThrows = false,
+           bool isNoAsync = false, bool isMustTail = false)
+      : Loc(loc), Args(std::move(args)), NoThrows(isNoThrows),
+        NoAsync(isNoAsync), MustTail(isMustTail) {
     assert(Args.isValid());
   }
 
@@ -5415,6 +5424,8 @@ public:
   bool isNoThrows() const { return NoThrows; }
 
   bool isNoAsync() const { return NoAsync; }
+
+  bool isMustTail() const { return MustTail; }
 
   /// Evaluate arguments and begin any inout formal accesses.
   void emit(SILGenFunction &SGF, AbstractionPattern origFormalType,
@@ -6237,6 +6248,9 @@ ApplyOptions CallEmission::emitArgumentsForNormalApply(
     if (callSite->isNoAsync()) {
       options |= ApplyFlags::DoesNotAwait;
     }
+    if (callSite->isMustTail()) {
+      options |= ApplyFlags::IsMustTail;
+    }
 
     // Before we do anything, claim the implicit parameters. This prevents us
     // from attempting to handle the implicit parameters when we emit explicit
@@ -6373,7 +6387,8 @@ CallEmission CallEmission::forApplyExpr(SILGenFunction &SGF, ApplyExpr *e) {
     auto fnTy = call->getFn()->getType()->castTo<FunctionType>();
     PreparedArguments preparedArgs(fnTy->getParams(), call->getArgs());
     emission.addCallSite(call, std::move(preparedArgs), call->isNoThrows(),
-                         call->isNoAsync());
+                         call->isNoAsync(),
+                         /*isMustTail=*/call == SGF.BecomeTailCall);
 
     // For an implicitly-async call, record the target of the actor hop.
     if (auto target = call->isImplicitlyAsync()) {

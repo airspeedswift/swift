@@ -9,6 +9,7 @@
 swift_compiler_sources(Optimizer
   AllocBoxToStack.swift
   AssumeSingleThreaded.swift
+  BecomeTailCallChecker.swift
   CommonSubexpressionElimination.swift
   AsyncDemotion.swift
   AutoDiffBranchTracingEnumUtilities.swift
