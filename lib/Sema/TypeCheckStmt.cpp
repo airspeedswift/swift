@@ -1515,10 +1515,6 @@ public:
     return YS;
   }
 
-  Stmt *visitBecomeStmt(BecomeStmt *BS) {
-    llvm_unreachable("unimplemented");
-  }
-
   Stmt *visitThenStmt(ThenStmt *TS) {
     // These are invalid outside of if/switch expressions, but let's type-check
     // to get extra diagnostics.
@@ -1528,6 +1524,41 @@ public:
     TypeChecker::typeCheckExpression(E, DC);
     TS->setResult(E);
     return TS;
+  }
+
+  Stmt *visitBecomeStmt(BecomeStmt *BS) {
+    auto &Diags = getASTContext().Diags;
+
+    // 'become' transfers control like 'return', so it isn't valid in a defer.
+    if (isInDefer()) {
+      Diags.diagnose(BS->getBecomeLoc(), diag::jump_out_of_defer, "become");
+      return BS;
+    }
+
+    auto TheFunc = AnyFunctionRef::fromDeclContext(DC);
+    if (!TheFunc) {
+      Diags.diagnose(BS->getBecomeLoc(), diag::become_outside_of_function);
+      return BS;
+    }
+
+    if (auto context = TypeChecker::getBecomeUnsupportedContext(*TheFunc)) {
+      Diags.diagnose(BS->getBecomeLoc(), diag::become_unsupported_context,
+                     unsigned(*context));
+      return BS;
+    }
+
+    // Type-check the tail-call expression against the function's result type,
+    // exactly as we would a returned expression.
+    auto *E = BS->getResult();
+    Type ResultTy = TheFunc->getBodyResultType();
+    if (ResultTy) {
+      TypeChecker::typeCheckExpression(E, DC, {ResultTy, CTP_ReturnStmt});
+    } else {
+      TypeChecker::typeCheckExpression(E, DC);
+    }
+    BS->setResult(E);
+    TypeChecker::diagnoseBecomeOperand(getASTContext(), BS);
+    return BS;
   }
 
   Stmt *visitThrowStmt(ThrowStmt *TS) {
@@ -3162,6 +3193,47 @@ TypeCheckFunctionBodyRequest::evaluate(Evaluator &eval,
   return hadError ? errorBody() : body;
 }
 
+std::optional<TypeChecker::BecomeUnsupportedContext>
+TypeChecker::getBecomeUnsupportedContext(AnyFunctionRef fn) {
+  if (fn.isAsync())
+    return BecomeUnsupportedContext::Async;
+  auto *AFD = fn.getAbstractFunctionDecl();
+  if (!AFD)
+    return BecomeUnsupportedContext::Closure;
+  // A '@_transparent' function is always inlined, which would copy the tail
+  // call out of tail position.
+  if (AFD->getAttrs().hasAttribute<TransparentAttr>())
+    return BecomeUnsupportedContext::Transparent;
+  if (isa<ConstructorDecl>(AFD))
+    return BecomeUnsupportedContext::Initializer;
+  if (isa<DestructorDecl>(AFD))
+    return BecomeUnsupportedContext::Deinitializer;
+  if (isa<AccessorDecl>(AFD))
+    return BecomeUnsupportedContext::Accessor;
+  return std::nullopt;
+}
+
+void TypeChecker::diagnoseBecomeOperand(ASTContext &ctx, BecomeStmt *BS) {
+  auto &Diags = ctx.Diags;
+  Expr *E = BS->getResult();
+  if (!E || E->getType().isNull() || E->getType()->hasError())
+    return;
+  Expr *inner = E->getSemanticsProvidingExpr();
+  if (isa<CodeCompletionExpr>(inner) || isa<ErrorExpr>(inner))
+    return;
+  if (BS->getCall())
+    return;
+  if (auto *ice = dyn_cast<ImplicitConversionExpr>(inner)) {
+    Expr *sub = ice->getSubExpr()->getSemanticsProvidingExpr();
+    if (isa<ApplyExpr>(sub)) {
+      Diags.diagnose(BS->getBecomeLoc(), diag::become_result_conversion,
+                     sub->getType(), E->getType());
+      return;
+    }
+  }
+  Diags.diagnose(BS->getBecomeLoc(), diag::become_requires_call);
+}
+
 void TypeChecker::typeCheckTopLevelCodeDecl(TopLevelCodeDecl *TLCD) {
   BraceStmt *Body = TLCD->getBody();
   StmtChecker(TLCD).typeCheckBody(Body);
@@ -3216,7 +3288,7 @@ public:
         }
       }
     }
-    if (isa<ReturnStmt>(S) || isa<FailStmt>(S))
+    if (isa<ReturnStmt>(S) || isa<FailStmt>(S) || isa<BecomeStmt>(S))
       Jumps.push_back(S);
 
     return Action::Continue(S);

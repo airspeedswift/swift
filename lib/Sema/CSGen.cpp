@@ -334,7 +334,7 @@ TypeVarRefCollector::walkToStmtPre(Stmt *stmt) {
   // we're generating constraints for the closure itself, since we'll connect
   // the conjunction to the closure type variable itself.
   if (auto *CE = dyn_cast<ClosureExpr>(DC)) {
-    if (isa<ReturnStmt>(stmt) && DCDepth == 0 &&
+    if ((isa<ReturnStmt>(stmt) || isa<BecomeStmt>(stmt)) && DCDepth == 0 &&
         !Locator->directlyAt<ClosureExpr>()) {
       CS.getClosureType(CE)->getResult()->getTypeVariables(TypeVars);
     }

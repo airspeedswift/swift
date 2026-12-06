@@ -1139,7 +1139,7 @@ private:
     createConjunction({resultElt}, locator);
   }
 
-  ContextualTypeInfo getContextualResultInfoFor(ReturnStmt *returnStmt) const {
+  ContextualTypeInfo getContextualResultInfoFor(bool hasResult) const {
     auto funcRef = AnyFunctionRef::fromDeclContext(context.getAsDeclContext());
     if (!funcRef)
       return {Type(), CTP_Unused};
@@ -1153,7 +1153,7 @@ private:
       // on the closure itself. Otherwise we use the default contextual type
       // locator, which will be created for us.
       ConstraintLocator *loc = nullptr;
-      if (context.isSingleExpressionClosure(cs) && returnStmt->hasResult())
+      if (context.isSingleExpressionClosure(cs) && hasResult)
         loc = cs.getConstraintLocator(closure, {LocatorPathElt::ClosureBody()});
 
       return {cs.getClosureType(closure)->getResult(), CTP_ClosureResult, loc};
@@ -1162,12 +1162,44 @@ private:
     return {funcRef->getBodyResultType(), CTP_ReturnStmt};
   }
 
+  ContextualTypeInfo getContextualResultInfoFor(ReturnStmt *returnStmt) const {
+    return getContextualResultInfoFor(returnStmt->hasResult());
+  }
+
 #define UNSUPPORTED_STMT(STMT) void visit##STMT##Stmt(STMT##Stmt *) { \
       llvm_unreachable("Unsupported statement kind " #STMT);          \
   }
   UNSUPPORTED_STMT(Yield)
-  UNSUPPORTED_STMT(Become)
 #undef UNSUPPORTED_STMT
+
+  void visitBecomeStmt(BecomeStmt *becomeStmt) {
+    // A 'become' inside an if/switch/do expression is already diagnosed by
+    // JumpOutOfContextFinder. Otherwise check whether the enclosing context
+    // supports 'become'.
+    if (!context.getAsSingleValueStmtExpr()) {
+      auto funcRef = AnyFunctionRef::fromDeclContext(context.getAsDeclContext());
+      if (!funcRef || TypeChecker::getBecomeUnsupportedContext(*funcRef)) {
+        (void)cs.recordFix(
+            IgnoreBecomeInClosure::create(cs, cs.getConstraintLocator(becomeStmt)));
+      }
+    }
+
+    // Still generate constraints for the tail-called expression against the
+    // enclosing result type so that multi-statement closures infer parameter
+    // and result types and support code completion inside 'become'.
+    auto *resultExpr = becomeStmt->getResult();
+    auto contextualResultInfo = getContextualResultInfoFor(/*hasResult=*/true);
+    SyntacticElementTarget target(resultExpr, context.getAsDeclContext(),
+                                  contextualResultInfo, /*isDiscarded=*/false);
+
+    if (cs.generateConstraints(target)) {
+      hadError = true;
+      return;
+    }
+
+    cs.setContextualInfo(target.getAsExpr(), contextualResultInfo);
+    cs.setTargetFor(becomeStmt->getResult(), target);
+  }
 
 private:
   ContextualTypeInfo getContextForCondition() const {
@@ -1937,7 +1969,8 @@ private:
       auto resultType = getContextualResultType();
       if (resultType->getOptionalObjectType() &&
           resultType->lookThroughAllOptionalTypes()->isVoid() &&
-          !braceStmt->getLastElement().isStmt(StmtKind::Return)) {
+          !braceStmt->getLastElement().isStmt(StmtKind::Return) &&
+          !braceStmt->getLastElement().isStmt(StmtKind::Become)) {
         return addImplicitVoidReturn(braceStmt, resultType);
       }
     }
@@ -2095,8 +2128,49 @@ private:
       llvm_unreachable("Unsupported statement kind " #STMT);          \
   }
   UNSUPPORTED_STMT(Yield)
-  UNSUPPORTED_STMT(Become)
 #undef UNSUPPORTED_STMT
+
+  ASTNode visitBecomeStmt(BecomeStmt *becomeStmt) {
+    auto &cs = solution.getConstraintSystem();
+    auto *resultExpr = becomeStmt->getResult();
+    if (auto target = solution.getTargetFor(resultExpr)) {
+      auto resultType = getContextualResultType();
+      auto resultExprType =
+          solution.simplifyType(solution.getType(resultExpr))->getRValueType();
+      bool ignoredInVoid = resultType && resultType->isVoid() &&
+                           !resultExprType->isVoid();
+      if (ignoredInVoid) {
+        target->setExprConversionType(Type());
+        target->setExprContextualTypePurpose(CTP_Unused);
+      } else if (resultType) {
+        target->setExprConversionType(resultType);
+      }
+
+      if (auto newResultTarget = rewriter.rewriteTarget(*target)) {
+        resultExpr = newResultTarget->getAsExpr();
+      } else {
+        hadError = true;
+      }
+      becomeStmt->setResult(resultExpr);
+
+      auto *becomeLoc = cs.getConstraintLocator(becomeStmt);
+      bool hadUnsupportedFix = llvm::any_of(
+          solution.Fixes, [&](const ConstraintFix *fix) {
+            return fix->getKind() == FixKind::IgnoreBecomeInClosure &&
+                   fix->getLocator() == becomeLoc;
+          });
+      if (!hadUnsupportedFix) {
+        if (ignoredInVoid) {
+          cs.getASTContext().Diags.diagnose(
+              becomeStmt->getBecomeLoc(), diag::become_result_conversion,
+              resultExprType, resultType);
+        } else {
+          TypeChecker::diagnoseBecomeOperand(cs.getASTContext(), becomeStmt);
+        }
+      }
+    }
+    return becomeStmt;
+  }
 
 public:
   /// Apply the solution to the context and return updated statement.

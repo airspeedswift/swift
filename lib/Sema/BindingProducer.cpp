@@ -832,7 +832,7 @@ public:
     // Return statements have to reference outside result type
     // since all of them are joined by it if it's not specified
     // explicitly.
-    if (isa<ReturnStmt>(stmt)) {
+    if (isa<ReturnStmt>(stmt) || isa<BecomeStmt>(stmt)) {
       if (auto *closure = getAsExpr<ClosureExpr>(Parent)) {
         // Return is only viable if it belongs to a parent closure.
         if (currentClosureDC() == closure)
@@ -969,7 +969,7 @@ void ConjunctionElement::findReferencedVariables(
 
   if (isa<Decl *>(element) || isa<StmtConditionElement *>(element) ||
       isa<Expr *>(element) || element.isPattern(PatternKind::Expr) ||
-      element.isStmt(StmtKind::Return)) {
+      element.isStmt(StmtKind::Return) || element.isStmt(StmtKind::Become)) {
     element.walk(refFinder);
   }
 }

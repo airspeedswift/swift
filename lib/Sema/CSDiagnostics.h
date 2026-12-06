@@ -3431,6 +3431,15 @@ public:
   bool diagnoseAsError() override;
 };
 
+/// Diagnose a 'become' statement in a closure, where it is not supported.
+class BecomeInClosureFailure final : public FailureDiagnostic {
+public:
+  BecomeInClosureFailure(const Solution &solution, ConstraintLocator *locator)
+      : FailureDiagnostic(solution, locator) {}
+
+  bool diagnoseAsError() override;
+};
+
 /// Diagnose an argument to \c withoutActuallyDeiniting(_:do:) that isn't an
 /// exactly-once function.
 class NonExactlyOnceDeinitArgumentFailure final : public FailureDiagnostic {

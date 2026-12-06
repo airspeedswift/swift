@@ -805,6 +805,9 @@ bool ClosureHasResultExprRequest::evaluate(Evaluator &evaluator,
           return Action::Stop();
         }
       }
+      if (isa<BecomeStmt>(stmt)) {
+        FoundResultReturn = true;
+      }
       return Action::Continue(stmt);
     }
 

@@ -10204,6 +10204,18 @@ bool OutOfPlaceThenStmtFailure::diagnoseAsError() {
   return true;
 }
 
+bool BecomeInClosureFailure::diagnoseAsError() {
+  auto fn = AnyFunctionRef::fromDeclContext(getDC());
+  if (!fn) {
+    emitDiagnostic(diag::become_outside_of_function);
+    return true;
+  }
+  auto unsupported = TypeChecker::getBecomeUnsupportedContext(*fn)
+                         .value_or(TypeChecker::BecomeUnsupportedContext::Closure);
+  emitDiagnostic(diag::become_unsupported_context, unsigned(unsupported));
+  return true;
+}
+
 bool NonExactlyOnceDeinitArgumentFailure::diagnoseAsError() {
   emitDiagnostic(diag::without_actually_deiniting_requires_exactly_once,
                  ArgType);
